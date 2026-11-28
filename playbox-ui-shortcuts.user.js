@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Playbox Odoo - 界面与快捷操作
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.20
+// @version      1.0.21
 // @description  界面与快捷操作；定向修复候选，已通过本地回归，待安装后组合验收。
 // @author       Playbox
 // @run-at       document-start
@@ -23,7 +23,7 @@ if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostnam
 if (!/^\/pos\/ui(?:\/|$)/.test(location.pathname)) return;
 
 if (document.documentElement?.hasAttribute("data-pb-suite-ui")) return;
-document.documentElement?.setAttribute("data-pb-suite-ui","1.0.20");
+document.documentElement?.setAttribute("data-pb-suite-ui","1.0.21");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -676,6 +676,14 @@ const start = () => {
         discardEnterRelease = false;
     }
     let paymentValidationButton = null;
+    // The compact payment screen also gives its Back button the validation-button class.
+    const paymentConfirmSelector = ".payment-screen button.validation-button.next:not(.back-button)";
+    function enabledPaymentConfirmButton() {
+        return Array.from(document.querySelectorAll(paymentConfirmSelector)).find(button =>
+            !button.disabled && !button.classList.contains("disabled") &&
+            button.getAttribute("aria-disabled") !== "true" && button.getClientRects().length > 0
+        );
+    }
 
     // Odoo puede escuchar otras fases del mismo Enter (keypress/keyup).
     // Conservar la marca aunque la validación cambie inmediatamente de pantalla.
@@ -695,7 +703,7 @@ const start = () => {
     }, true);
     window.addEventListener("click", e => {
         const page = checkoutPage();
-        if ((page === "payment" && e.target.closest?.(".validation-button")) ||
+        if ((page === "payment" && e.target.closest?.(paymentConfirmSelector)) ||
             (page === "receipt" && e.target.closest?.('[name="done"]'))) {
             lastCheckoutEnter = performance.now();
             protectNextCart = true;
@@ -751,8 +759,7 @@ const start = () => {
                 // Validar después de terminar el evento, incluso si Odoo había
                 // registrado un listener de keyup antes que Tampermonkey.
                 if (button) setTimeout(() => {
-                    if (checkoutPage() === "payment" && button.isConnected &&
-                        !button.disabled && !button.classList.contains("disabled")) button.click();
+                    if (checkoutPage() === "payment" && button === enabledPaymentConfirmButton()) button.click();
                 }, 0);
             }
     }
@@ -835,15 +842,12 @@ const start = () => {
         }
 
         if (inPayment) {
-            if (k === "Enter" && PBPrefs.get("enable_Enter", true)) {
+            if (isEnter(e) && PBPrefs.get("enable_Enter", true)) {
                 // Los diálogos conservan su propia confirmación con Enter.
                 if (document.querySelector(".modal, .popup")) return;
                 consumePaymentEnter(e);
                 paymentEnterPending = true;
-                const b = document.querySelector(".validation-button");
-                if (b && !b.disabled && !b.classList.contains("disabled")) {
-                    paymentValidationButton = b;
-                }
+                paymentValidationButton = enabledPaymentConfirmButton();
                 return;
             }
             if (k === "Escape" && PBPrefs.get("enable_Escape", true)) { const b = document.querySelector(".back-button"); if(b) b.click(); }

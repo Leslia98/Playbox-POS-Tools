@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Playbox Odoo - 界面与快捷操作
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.19
+// @version      1.0.20
 // @description  界面与快捷操作；定向修复候选，已通过本地回归，待安装后组合验收。
 // @author       Playbox
 // @run-at       document-start
@@ -23,7 +23,7 @@ if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostnam
 if (!/^\/pos\/ui(?:\/|$)/.test(location.pathname)) return;
 
 if (document.documentElement?.hasAttribute("data-pb-suite-ui")) return;
-document.documentElement?.setAttribute("data-pb-suite-ui","1.0.19");
+document.documentElement?.setAttribute("data-pb-suite-ui","1.0.20");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -666,9 +666,9 @@ const start = () => {
     // ==========================================
     let paymentEnterPending = false;
     let lastCheckoutEnter = -Infinity;
-    let protectNextCart = false;
+    const checkoutPage = () => window.location.pathname.match(/\/(payment|receipt|resume|product)(?:\/|$)/)?.[1];
+    let protectNextCart = checkoutPage() === "resume";
     let discardEnterRelease = false;
-    const checkoutPage = () => window.location.pathname.match(/\/(payment|receipt|product)(?:\/|$)/)?.[1];
     const isEnter = e => e.key === "Enter" || e.code === "NumpadEnter";
     function resetCheckoutKeys() {
         lastCheckoutEnter = -Infinity;
@@ -686,9 +686,13 @@ const start = () => {
     window.addEventListener("blur", () => {
         paymentEnterPending = false;
         paymentValidationButton = null;
-        resetCheckoutKeys();
+        // Print preview may take focus between payment and the next cart.
+        discardEnterRelease = false;
     });
-    window.addEventListener("pointerdown", resetCheckoutKeys, true);
+    window.addEventListener("pointerdown", () => {
+        if (checkoutPage() === "resume") protectNextCart = true;
+        else resetCheckoutKeys();
+    }, true);
     window.addEventListener("click", e => {
         const page = checkoutPage();
         if ((page === "payment" && e.target.closest?.(".validation-button")) ||
@@ -698,6 +702,20 @@ const start = () => {
         }
     }, true);
     handleCheckoutKey = e => {
+        // Odoo advances its payment feedback page automatically. Consume all
+        // phases, including a key released after the payment screen detached.
+        if (isEnter(e) && checkoutPage() === "resume" && !e.isComposing &&
+            !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey &&
+            !e.target?.closest?.('input,textarea,select,[contenteditable="true"],[role="dialog"],dialog,.modal,.popup') &&
+            !pbVisibleSuiteModal()) {
+            consumePaymentEnter(e);
+            protectNextCart = true;
+            lastCheckoutEnter = performance.now();
+            discardEnterRelease = e.type !== "keyup";
+            paymentEnterPending = false;
+            paymentValidationButton = null;
+            return;
+        }
         if (e.type !== "keydown") return finishCheckoutEnter(e);
         if (!isEnter(e)) { resetCheckoutKeys(); return; }
         if (e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;

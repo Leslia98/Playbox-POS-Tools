@@ -1,13 +1,15 @@
 // ==UserScript==
 // @name         Playbox Odoo - 拆色与制造
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.17
+// @version      1.0.18
 // @description  拆色与制造；定向修复候选，已通过本地回归，待安装后组合验收。
 // @author       Playbox
 // @run-at       document-start
 // @match        https://*.odoo.com/odoo
 // @match        https://*.odoo.com/odoo/*
 // @grant        none
+// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-color-manufacturing.user.js
+// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-color-manufacturing.user.js
 // ==/UserScript==
 
 (function () {
@@ -18,7 +20,7 @@ if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostnam
 if (!/^\/odoo(?:\/|$)/.test(location.pathname)) return;
 
 if (document.documentElement?.hasAttribute("data-pb-suite-color")) return;
-document.documentElement?.setAttribute("data-pb-suite-color","1.0.17");
+document.documentElement?.setAttribute("data-pb-suite-color","1.0.18");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -205,7 +207,7 @@ function pbUpdateTextInPlace(current, translated) {
     if (window.__PB_COLOR_SPLIT_V1__) return;
     window.__PB_COLOR_SPLIT_V1__ = true;
 
-    const VERSION = "1.0.17";
+    const VERSION = "1.0.18";
     const ORIGIN_PREFIX = "PB-COLOR-SPLIT";
     const DEFAULT_COLOR_NAMES = new Set(["默认色", "DEFAULT", "COLOR PREDETERMINADO", "PREDETERMINADO", "通用 GENERAL", "通用", "GENERAL"]);
     const state = { open: false, busy: false, allPickings: [], pickings: [], picking: null, groups: [], result: null, error: "", lang: "zh", listQuery: "", pickingFilter: "actionable", listLoadedAt: 0 };
@@ -441,15 +443,19 @@ function pbUpdateTextInPlace(current, translated) {
             const availableByProduct = new Map(sourceIds.map(id => [id, 0]));
             for (const quant of quants) availableByProduct.set(m2o(quant.product_id), round((availableByProduct.get(m2o(quant.product_id)) || 0) + num(quant.available_quantity)));
             const legacyOriginPrefix = `PB拆色 ${picking.name} #`;
-            const existing = await searchRead("mrp.production", ["&", ["state", "!=", "cancel"], "|",
+            const existing = await searchRead("mrp.production", ["|",
                 ["origin", "ilike", `${ORIGIN_PREFIX}:${picking.id}:`], ["origin", "ilike", legacyOriginPrefix]],
                 ["name", "origin", "product_id", "product_qty", "state", "bom_id", "product_uom_id", "location_src_id", "location_dest_id"], { limit: 1000 });
+            if (existing.length >= 1000) throw Error(tr('制造记录过多，请在后台核对。','Revise el historial de fabricación en Odoo.'));
+            const lastProduction = new Map();
             const priorBySource = new Map();
             for (const production of existing) {
                 const origin = String(production.origin || "");
                 const legacyMatch = origin.match(/#(\d+)>(\d+)$/);
                 const sourceId = legacyMatch ? Number(legacyMatch[1]) : Number(origin.split(":")[2]);
                 if (!sourceIds.includes(sourceId)) continue;
+                lastProduction.set(sourceId,Math.max(lastProduction.get(sourceId)||0,production.id));
+                if(production.state==='cancel')continue;
                 const item = priorBySource.get(sourceId) || { committedTotal: 0, doneTotal: 0, byTarget: new Map(), doneByTarget: new Map(), productions: [] };
                 item.committedTotal = round(item.committedTotal + num(production.product_qty));
                 item.byTarget.set(m2o(production.product_id), round((item.byTarget.get(m2o(production.product_id)) || 0) + num(production.product_qty)));
@@ -481,7 +487,7 @@ function pbUpdateTextInPlace(current, translated) {
                     return { ...product, color: color?.name || product.display_name, priorQty: prior.doneByTarget.get(Number(product.id)) || 0, committedQty: prior.byTarget.get(Number(product.id)) || 0, qty: 0 };
                 });
                 groups.push({
-                    source: sourceMove.product,
+                    source: sourceMove.product, lastProductionId: lastProduction.get(sourceId)||0,
                     transferQty: sourceMove.qty,
                     alreadyQty: prior.doneTotal,
                     committedQty: prior.committedTotal,
@@ -558,7 +564,7 @@ function pbUpdateTextInPlace(current, translated) {
         const planned = state.groups.flatMap(group => group.variants.filter(variant => num(variant.qty) > 0).map(variant => ({ group, variant, qty: num(variant.qty) })));
         const unsafeTarget = planned.find(item => m2o(item.variant.uom_id) !== m2o(item.group.source.uom_id) || (item.variant.tracking && item.variant.tracking !== 'none'));
         if (unsafeTarget) {state.error=tr('所选颜色涉及批次/序列号或计量单位不同，请在 Odoo 核对', 'La variante requiere lotes/series o tiene otra unidad; revise en Odoo');render();return;}
-        const planStamp = JSON.stringify(state.groups.map(group => [group.source.id, group.transferQty, group.committedQty, group.available, group.variants.map(v => v.id)]));
+        const planStamp = JSON.stringify(state.groups.map(group => [group.source.id, group.lastProductionId, group.transferQty, group.committedQty, group.available, group.variants.map(v => v.id)]));
         state.busy = true; state.error = ""; state.result = { items: [], status: "running" }; render();
         try {
             const pickingId = originalPicking.id;
@@ -570,28 +576,32 @@ function pbUpdateTextInPlace(current, translated) {
             await loadPicking(pickingId, {keepBusy:true});
             state.busy = true;
             if (!state.picking || state.picking.id !== pickingId) throw new Error(state.error || tr('调拨无法核对，未执行拆色', 'No se pudo verificar la transferencia'));
-            const freshStamp = JSON.stringify(state.groups.map(group => [group.source.id, group.transferQty, group.committedQty, group.available, group.variants.map(v => v.id)]));
+            const freshStamp = JSON.stringify(state.groups.map(group => [group.source.id, group.lastProductionId, group.transferQty, group.committedQty, group.available, group.variants.map(v => v.id)]));
             if (freshStamp !== planStamp) throw new Error(tr('待拆数量、可用库存或颜色列表已经变化，请重新填写；本次未创建制造单', 'Cambió la cantidad pendiente, el stock o los colores. Capture el plan de nuevo; no se creó una orden'));
             state.result = {items:[], status:'running'};
-            for (const item of planned) {
-                const originBase = originFor(pickingId, item.group.source.id, item.variant.id);
-                const existing = await searchRead("mrp.production", ["&", ["state", "!=", "cancel"], "|",
-                    ["origin", "=", originBase], ["origin", "=like", `${originBase}:%`]],
-                    ["name", "origin", "state", "product_id", "product_qty", "bom_id"], { limit: 100, order: "id" });
-                const resumable = existing.filter(production => production.state !== "done");
-                let productionId;
-                if (resumable.length) {
-                    if (resumable.length > 1 || round(resumable[0].product_qty) !== round(item.qty)) throw new Error(`${originBase}: ${tr("存在冲突的制造单", "Existe una orden de fabricación en conflicto")}`);
-                    productionId = resumable[0].id;
-                } else {
-                    const origin = existing.length ? `${originBase}:${existing.length + 1}` : originBase;
-                    const bomId = await ensureBom(item.group.source, item.variant, companyId);
-                    productionId = await create("mrp.production", {
-                        product_id: item.variant.id, product_qty: item.qty, product_uom_id: m2o(item.variant.uom_id), bom_id: bomId,
-                        picking_type_id: m2o(warehouse.manu_type_id), location_src_id: locationId, location_dest_id: locationId,
-                        company_id: companyId, origin,
-                    });
-                }
+            // One server transaction reserves the whole plan. The first name for each
+            // source is unique per company and shared by every plan based on that history.
+            const sequence=new Map(), values=[];
+            for(const item of planned){
+                const source=item.group.source.id, slot=(sequence.get(source)||0)+1;
+                sequence.set(source,slot);
+                const bomId=await ensureBom(item.group.source,item.variant,companyId);
+                values.push({
+                    name:`PB-CS/${pickingId}/${source}/${item.group.lastProductionId}/${slot}`,
+                    origin:originFor(pickingId,source,item.variant.id),
+                    product_id:item.variant.id, product_qty:item.qty, product_uom_id:m2o(item.variant.uom_id), bom_id:bomId,
+                    picking_type_id:m2o(warehouse.manu_type_id), location_src_id:locationId, location_dest_id:locationId, company_id:companyId
+                });
+            }
+            let ids;
+            try {ids=await rpc("mrp.production","create",[values]);}
+            catch(error){
+                throw Error(tr('请重新读取原调拨，核对是否已有拆色制造单，再继续。','Recargue el traslado y compruebe las órdenes de fabricación antes de continuar.')+' '+(error.message||''));
+            }
+            if(!Array.isArray(ids)||ids.length!==planned.length||ids.some(id=>!Number.isSafeInteger(id)||id<=0))
+                throw Error(tr('创建结果待核对，请重新读取原单。','Verifique las órdenes creadas; recargue el traslado.'));
+            for(const [index,item] of planned.entries()){
+                const productionId=ids[index];
                 const production = await finishProduction(productionId);
                 state.result.items.push({ id: productionId, name: production.name, target: item.variant, qty: item.qty, source: item.group.source });
                 render();

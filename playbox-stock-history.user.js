@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Playbox Odoo - 历史库存查询
 // @namespace    playbox.stock.history
-// @version      1.0.26
+// @version      1.0.27
 // @description  修复滚动时数字透过表头；历史列采用原生表格单元格与间距，保留原版数字字体配色。
 // @author       Playbox
 // @license      MIT
@@ -10,6 +10,8 @@
 // @run-at       document-idle
 // @grant        none
 // @noframes
+// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-stock-history.user.js
+// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-stock-history.user.js
 // ==/UserScript==
 // Source: user-supplied Odoo Stock History RPC (V23.88 SearchBar Ultra), metadata 23.89.
 
@@ -17,7 +19,7 @@
     'use strict';
     if(window.top!==window.self||location.protocol!=='https:'||!location.hostname.endsWith('.odoo.com')||!/^\/(odoo|web)(?:\/|$)/.test(location.pathname))return;
     if(document.documentElement.hasAttribute('pb-addon-history-instance'))return;
-    document.documentElement.setAttribute('pb-addon-history-instance','1.0.26');
+    document.documentElement.setAttribute('pb-addon-history-instance','1.0.27');
     const PBAddonCore119 = (function(){const module={exports:{}};
 /* New modules only. No writes to any of the nine 1.0.17 modules. */
 (function (root, factory) {
@@ -249,7 +251,7 @@ return module.exports;})();
 return module.exports;})();
 /* The builder embeds this inside each new module, after core.cjs and the unchanged language helper. */
 const Core = PBAddonCore119;
-const VERSION = '1.0.26';
+const VERSION = '1.0.27';
 const mod = name => window.odoo?.loader?.modules?.get(name);
 const services = () => window.odoo?.__WOWL_DEBUG__?.root?.env?.services;
 const plain = x => JSON.parse(JSON.stringify(x));

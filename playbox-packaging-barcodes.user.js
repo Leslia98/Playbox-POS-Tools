@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Playbox Odoo - 包装条码与单位
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.20
+// @version      1.0.21
 // @description  包装条码与单位；修复启动连接与恢复提示重复读取，保留原数量和扫码保护。
 // @author       Playbox
 // @run-at       document-start
@@ -13,6 +13,8 @@
 // @grant        GM_xmlhttpRequest
 // @grant        unsafeWindow
 // @connect      docs.google.com
+// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-packaging-barcodes.user.js
+// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-packaging-barcodes.user.js
 // ==/UserScript==
 
 (function () {
@@ -23,7 +25,7 @@ if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostnam
 if (!/^\/pos\/ui(?:\/|$)/.test(location.pathname)) return;
 
 if (document.documentElement?.hasAttribute("data-pb-suite-packaging")) return;
-document.documentElement?.setAttribute("data-pb-suite-packaging","1.0.20");
+document.documentElement?.setAttribute("data-pb-suite-packaging","1.0.21");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -351,7 +353,7 @@ const pbBarcodeCacheBackup = {"mappings": [{"id": "remote:16974368778592", "name
 (function () {
     "use strict";
 
-    const SCRIPT_VERSION = "1.0.20";
+    const SCRIPT_VERSION = "1.0.21";
     const DEBUG_ENABLED = false;
     const DEBUG_PREFIX = "PB盒码调试";
     const STORAGE_KEY = "pb_odoo_pos_box_barcode_mappings_v2";
@@ -4103,7 +4105,7 @@ const window = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis.w
     'use strict';
     if (!/(^|\.)odoo\.com$/i.test(location.hostname) || location.protocol !== "https:") return;
     if (window.PBCartUnit) return;
-    const VERSION = "1.0.20";
+    const VERSION = "1.0.21";
     // Existing Playbox launchers use 2147483000; keep this dialog and its errors above that fixed layer.
     const LAYERS = { modal: 2147483200, message: 2147483210 };
     const LANGUAGE_KEY = 'pb-cart-unit-language:' + location.host;

@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         Playbox Odoo - 现金明细
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.17
+// @version      1.0.18
 // @description  现金明细；定向修复候选，已通过本地回归，待安装后组合验收。
 // @author       Playbox
 // @run-at       document-start
 // @match        https://*.odoo.com/pos/ui*
 // @grant        none
+// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-cash-details.user.js
+// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-cash-details.user.js
 // ==/UserScript==
 
 (function () {
@@ -17,7 +19,7 @@ if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostnam
 if (!/^\/pos\/ui(?:\/|$)/.test(location.pathname)) return;
 
 if (document.documentElement?.hasAttribute("data-pb-suite-cash")) return;
-document.documentElement?.setAttribute("data-pb-suite-cash","1.0.17");
+document.documentElement?.setAttribute("data-pb-suite-cash","1.0.18");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -585,7 +587,8 @@ const start = () => {
     try {
         await withLoading(async () => {
             const sessionId = await getActiveSessionId();
-            const lines = await callOdoo('account.bank.statement.line', 'search_read', [[['pos_session_id', '=', sessionId]]], { fields: ['date', 'payment_ref', 'amount'], order: 'id desc' });
+            const lines = await callOdoo('pos.session', 'get_cash_in_out_list', [[sessionId]]);
+            lines.sort((a,b) => String(b.date).localeCompare(String(a.date)) || b.id-a.id);
 
             let html = '';
             if (!lines.length) {
@@ -599,10 +602,11 @@ const start = () => {
                     const isPositive = amount >= 0;
                     const amountClass = isPositive ? 'pb-amount-in' : 'pb-amount-out';
                     const sign = isPositive ? '+' : '';
-                    let labelText = l.payment_ref || pbUiText('无备注','Sin nota');
-                    labelText = labelText.replace(/PLAYBOX ELECTRONICS\s+[\w]+\/\d+-/gi, '');
-                    labelText = labelText.replace(/在-/g, '收入: ').replace(/out-/g, '支出: ');
-                    const dateStr = l.date.split(" ")[0];
+                    const direction = isPositive ? pbUiText('存入','Entrada') : pbUiText('支出','Salida');
+                    const labelText = direction + ' · ' + (l.name || pbUiText('无备注','Sin nota'));
+                    const instant = new Date(String(l.date).replace(' ','T')+'Z');
+                    const dateStr = Number.isFinite(+instant) ? instant.toLocaleString(undefined,
+                        {timeZone:window.posmodel?.user?.tz || undefined}) : l.date || '';
                     html += `<tr>
                         <td class="pb-col-date">${escapeCashText(dateStr)}</td>
                         <td><div style="font-weight:500; word-break: break-word;">${escapeCashText(labelText)}</div></td>
@@ -615,7 +619,7 @@ const start = () => {
         });
     } catch (e) {
         let msg = e.message;
-        if (/Access Error|Access Denied/i.test(msg)) msg = pbUiPair("权限不足 (Access Error)\n\n账号无法读取 account.bank.statement.line。\n请联系管理员给 'POS/User' 组添加读取权限。","No tienes permiso para consultar movimientos de efectivo. Pide al administrador que revise los permisos de tu cuenta.");
+        if (/Access Error|Access Denied/i.test(msg)) msg = pbUiPair("权限不足 (Access Error)\n\n当前账号无法读取此 POS 会话的现金明细。","No tienes permiso para consultar movimientos de efectivo. Pide al administrador que revise los permisos de tu cuenta.");
         showAlert(msg, pbUiPair("查询失败","Error de consulta"));
     }
   }

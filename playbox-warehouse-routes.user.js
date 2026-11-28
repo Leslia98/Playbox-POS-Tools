@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Playbox Odoo - 仓库路线与收藏
 // @namespace    playbox.internal.transfer
-// @version      1.0.22
+// @version      1.0.23
 // @description  恢复原版路线界面与尺寸，保留新版路线保护和收藏逻辑。
 // @author       Playbox
 // @match        https://*.odoo.com/odoo*
@@ -9,6 +9,8 @@
 // @run-at       document-idle
 // @grant        none
 // @noframes
+// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-warehouse-routes.user.js
+// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-warehouse-routes.user.js
 // ==/UserScript==
 // Source: user-supplied Playbox 仓库路线：收藏与快捷设置 1.0.1; original retained in checkpoint-1/old-two.
 
@@ -16,7 +18,7 @@
     'use strict';
     if(window.top!==window.self||location.protocol!=='https:'||!location.hostname.endsWith('.odoo.com')||!/^\/(odoo|web)(?:\/|$)/.test(location.pathname))return;
     if(document.documentElement.hasAttribute('pb-addon-routes-instance'))return;
-    document.documentElement.setAttribute('pb-addon-routes-instance','1.0.22');
+    document.documentElement.setAttribute('pb-addon-routes-instance','1.0.23');
     const PBAddonCore119 = (function(){const module={exports:{}};
 /* New modules only. No writes to any of the nine 1.0.17 modules. */
 (function (root, factory) {
@@ -248,7 +250,7 @@ return module.exports;})();
 return module.exports;})();
 /* The builder embeds this inside each new module, after core.cjs and the unchanged language helper. */
 const Core = PBAddonCore119;
-const VERSION = '1.0.22';
+const VERSION = '1.0.23';
 const mod = name => window.odoo?.loader?.modules?.get(name);
 const services = () => window.odoo?.__WOWL_DEBUG__?.root?.env?.services;
 const plain = x => JSON.parse(JSON.stringify(x));

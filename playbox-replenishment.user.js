@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         Playbox Odoo - 补货提醒
 // @namespace    playbox.odoo.replenishment
-// @version      0.1.28
+// @version      0.1.29
 // @description  选中商品低库存提醒、门店和货源设置、共享门槛与本机显示开关；不创建调拨采购。
 // @match        https://*.odoo.com/*
 // @run-at       document-idle
 // @grant        unsafeWindow
 // @grant        GM_registerMenuCommand
+// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-replenishment.user.js
+// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-replenishment.user.js
 // ==/UserScript==
 
 (function(){
@@ -65,7 +67,11 @@ const Core=(()=>{const module={exports:{}};
         if(monitoring==='enabled'||hasThreshold)return [['id','in',active.filter(r=>!hasThreshold||r.x_pb_min_pieces===value).map(r=>id(r.x_pb_product_id))]];
         return [];
     }
-    function pieceProduct(product){return product?.active!==false&&product?.is_storable===true&&/^(pieza|piezas|unit|units|unidad|unidades|件|个)$/i.test(String(product.uom_id?.[1]||'').trim());}
+    let pieceIds = new Set();
+    function setPieceUnits(ids) { pieceIds = new Set(ids); }
+    function pieceProduct(product) {
+        return product?.active !== false && product?.is_storable === true && pieceIds.has(id(product.uom_id));
+    }
     function stockMap(groups,productIds){
         if(!Array.isArray(groups))throw Error('库存响应不完整 / Respuesta de existencias incompleta.');
         const allowed=new Set(productIds),out=new Map(productIds.map(p=>[p,{onHand:0,reserved:0,available:0}]));
@@ -142,7 +148,7 @@ const Core=(()=>{const module={exports:{}};
             return parseCopyLine(raw).text;
         }).join('\n');
     }
-    return Object.freeze({MODEL,id,minimum,resolveWarehouses,ruleIndex,watched,templateLabel,templateGroups,groupThreshold,reminderDomain,pieceProduct,stockMap,cartonSize,alerts,ruleStamp,newerSnapshot,savePlan,defaultCopyLine,parseCopyLine,copyText});
+    return Object.freeze({MODEL,id,minimum,resolveWarehouses,ruleIndex,watched,templateLabel,templateGroups,groupThreshold,reminderDomain,setPieceUnits,pieceProduct,stockMap,cartonSize,alerts,ruleStamp,newerSnapshot,savePlan,defaultCopyLine,parseCopyLine,copyText});
 });
 
 return module.exports;})();
@@ -206,6 +212,17 @@ const BaseService=(()=>{const module={exports:{}};const require=n=>n==='./core.j
             const types={x_name:'char',x_pb_company_id:'many2one',x_pb_warehouse_id:'many2one',x_pb_product_id:'many2one',x_pb_enabled:'boolean',x_pb_threshold_set:'boolean',x_pb_min_pieces:'integer',x_pb_is_override:'boolean'};
             if(Object.entries(types).some(([n,t])=>defs[n]?.type!==t)||defs.x_pb_product_id.relation!=='product.product'||defs.x_pb_company_id.relation!=='res.company'||defs.x_pb_warehouse_id.relation!=='stock.warehouse')throw Error('共享提醒配置尚未安装或结构不兼容 / Configuración compartida no instalada o incompatible.');
             this.fieldDefinitions=defs;
+            // Equivalent custom units are configured in Odoo as one unit relative to Units.
+            const units = await this.all('uom.uom', [['factor','=',1]], ['id','parent_path']);
+            let nativeId;
+            for (const batch of chunks(units.map(unit => unit.id))) {
+                const xmlIds = await this.rpc('uom.uom','get_external_id',[batch]);
+                nativeId = nativeId || batch.find(id => xmlIds[id] === 'uom.product_uom_unit');
+            }
+            this.assertScope();
+            if (!nativeId) throw Error('无法识别 Odoo 基础件单位 / No se pudo identificar la unidad de piezas de Odoo.');
+            Core.setPieceUnits(units.filter(unit => unit.id === nativeId ||
+                String(unit.parent_path || '').split('/').includes(String(nativeId))).map(unit => unit.id));
             const access=await Promise.all([[Core.MODEL,'read'],[Core.MODEL,'write'],[Core.MODEL,'create'],['stock.quant','read'],['product.product','read']].map(([m,o])=>this.rpc(m,'check_access_rights',[o,false])));
             if(!access[0]||!access[3]||!access[4])throw Error('当前账号无权读取提醒或库存 / Sin permiso para consultar alertas o existencias.');
             this.canEdit=Boolean(access[1]&&access[2]);
@@ -847,7 +864,7 @@ function mountWindowSize(panel, header) {
         return controls;
     }
 
-    const VERSION='0.1.28',PAGE=typeof unsafeWindow==='undefined'?window:unsafeWindow;
+    const VERSION='0.1.29',PAGE=typeof unsafeWindow==='undefined'?window:unsafeWindow;
     if(PAGE.PBReplenishment)return;
     const prefKey='pb-replenishment:display:v1',languageKey='pb-suite:language:v1';
     const targetKey='pb-replenishment:target:v1';let targetPrefs={},scopeEpoch=0,warehouseEditor=null;
@@ -869,7 +886,7 @@ function mountWindowSize(panel, header) {
     const AUTO_REFRESH_MS=60000,AUTO_RETRY_MS=15000;let incomingLoad=null;
     const hasFreshSnapshot=()=>Boolean(snapshot&&!stale&&!error&&snapshot.at>Date.now()-AUTO_REFRESH_MS);
     async function transport(model,method,args=[],kwargs={}){
-        if(!['fields_get','search_read','read','read_group','search_count','check_access_rights'].includes(method)&&!([Core.MODEL,'x_pb_replenishment_warehouse'].includes(model)&&['create','write'].includes(method)))throw Error('禁止此业务操作 / Operación no permitida.');
+        if(!(model==='uom.uom' && method==='get_external_id') && !['fields_get','search_read','read','read_group','search_count','check_access_rights'].includes(method)&&!([Core.MODEL,'x_pb_replenishment_warehouse'].includes(model)&&['create','write'].includes(method)))throw Error('禁止此业务操作 / Operación no permitida.');
         scopeOK();if(pending>=2)await new Promise(r=>waiters.push(r));pending++;
         const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),18000);
         try{
@@ -1024,9 +1041,9 @@ function mountWindowSize(panel, header) {
     let channel;try{channel=new BroadcastChannel('pb-replenishment:v1:'+location.origin);}catch(_){}
     const stamp=()=>`${uid}:${companyId}:${service?.warehouseId||0}:${service?.sourceStamp||''}`;
     channel?.addEventListener('message',event=>{
-        const m=event.data;if(!service||m?.scope!==stamp()||disposed)return;if(m.type==='snapshot'&&m.schema!==3)return;
+        const m=event.data;if(!service||m?.scope!==stamp()||disposed)return;if(m.type==='snapshot'&&m.schema!==4)return;
         if(m.type==='snapshot'&&!fetchingSnapshot&&!service.saving&&!error&&Core.newerSnapshot(m.data,snapshot,configInvalidatedAt,Date.now())){try{Core.ruleIndex(m.data.index.map(x=>x[1]),companyId,service.warehouseId);if(!Array.isArray(m.data.rows))return;snapshot=m.data;copyFallbackText='';resetIncoming();stale=false;updateBadge();if(dialog?.open&&page==='alerts')render();loadIncoming();}catch(_){}}
-        if(m.type==='request'&&snapshot&&!stale&&snapshot.at>Date.now()-60000)channel.postMessage({type:'snapshot',schema:3,scope:stamp(),data:snapshot});
+        if(m.type==='request'&&snapshot&&!stale&&snapshot.at>Date.now()-60000)channel.postMessage({type:'snapshot',schema:4,scope:stamp(),data:snapshot});
         if(m.type==='config-changed'){configEpoch++;configInvalidatedAt=Date.now();stale=true;lastAuto=0;updateBadge();if(enabled()&&!document.hidden)refresh(false).catch(()=>{});}
     });
     async function refresh(force=false){
@@ -1035,7 +1052,7 @@ function mountWindowSize(panel, header) {
         refreshing=(async()=>{
             try{
                 await boot();if(loadLocalDraft())force=true;channel?.postMessage({type:'request',scope:stamp()});
-                const run=async()=>{await new Promise(r=>setTimeout(r,35));if(!force&&snapshot&&!stale&&snapshot.at>Date.now()-60000)return;fetchingSnapshot=true;const epoch=configEpoch;try{const result=await service.snapshot();scopeOK();if(epoch!==configEpoch)throw Error('核对期间门槛刚被修改，请刷新 / Umbrales modificados durante la consulta; actualice.');snapshot=result;copyFallbackText='';resetIncoming();stale=false;error='';channel?.postMessage({type:'snapshot',schema:3,scope:stamp(),data:snapshot});}finally{fetchingSnapshot=false;}};
+                const run=async()=>{await new Promise(r=>setTimeout(r,35));if(!force&&snapshot&&!stale&&snapshot.at>Date.now()-60000)return;fetchingSnapshot=true;const epoch=configEpoch;try{const result=await service.snapshot();scopeOK();if(epoch!==configEpoch)throw Error('核对期间门槛刚被修改，请刷新 / Umbrales modificados durante la consulta; actualice.');snapshot=result;copyFallbackText='';resetIncoming();stale=false;error='';channel?.postMessage({type:'snapshot',schema:4,scope:stamp(),data:snapshot});}finally{fetchingSnapshot=false;}};
                 if(navigator.locks?.request)await navigator.locks.request('pb-replenishment:refresh:'+location.origin+':'+stamp(),{mode:'exclusive'},run);else await run();
                 updateBadge();if(dialog?.open&&page==='alerts')render();await loadIncoming();
             }catch(e){error=e.message;stale=true;updateBadge();if(dialog?.open&&page==='alerts')render();throw e;}

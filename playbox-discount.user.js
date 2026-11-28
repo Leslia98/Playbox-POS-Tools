@@ -1,17 +1,19 @@
 // ==UserScript==
 // @name         Playbox Odoo - 优惠
 // @namespace    playbox.internal.pos.discount
-// @version      0.2.11
+// @version      0.2.12
 // @description  POS 商品百分比优惠 · 保留原商品行与数量
 // @match        https://*.odoo.com/pos/*
 // @run-at       document-idle
 // @grant        none
+// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-discount.user.js
+// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-discount.user.js
 // ==/UserScript==
 (() => {
 'use strict';
 const KIND='discount', GLOBAL='PBDiscount';
 /* Shared source copied into each independent userscript at build time. */
-const VERSION = '0.2.11';
+const VERSION = '0.2.12';
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const idOf = value => Array.isArray(value) ? value[0] : value?.id || value || false;
 const round = (n, step = .01) => Math.round((n + Number.EPSILON) / step) * step;
@@ -291,7 +293,8 @@ function validatePercent(value){
 }
 function originalPercent(order,line){
  const mark=ownedMark(order,line);
- return mark?Number(mark.originalDiscount||0):Number(line.discount||0);
+ const current=Number(line.discount||0);
+ return mark?Math.max(Number(mark.originalDiscount||0),current>Number(mark.percent||0)?current:0):current;
 }
 function setPercent(line,value){
  if(Number(line.discount||0)!==value)line.setDiscount(value);
@@ -303,23 +306,23 @@ function writeMark(line,mark){
 }
 
 function updateLines(order,eligible,percent){
- const previous=new Map();
+ const previous=new Map(),originals=new Map();
  applying=true;
  try{
    for(const line of order.lines){
      if(!eligible.has(line)&&!ownedMark(order,line))continue;
      previous.set(line,{discount:line.discount,extra_tax_data:line.extra_tax_data});
-     if(eligible.has(line))setPercent(line,0);
+     originals.set(line,originalPercent(order,line));
+     if(eligible.has(line))setPercent(line,originals.get(line));
      else {setPercent(line,originalPercent(order,line));writeMark(line,null);}
    }
    const before=order.totalDue;
-   for(const line of eligible)setPercent(line,percent);
+   for(const line of eligible)setPercent(line,Math.max(percent,Number(line.discount||0)));
    const total=order.totalDue,amount=round(before-total,step());
    if(!Number.isFinite(amount))throw Error(t('订单金额尚未就绪。','El total del pedido aún no está disponible.'));
    const metadata=percent>0?{v:3,mode:'percent',percent,applied:amount,orderUuid:order.uuid}:null;
    for(const line of eligible){
-     const old=previous.get(line);
-     const originalDiscount=ownedMark(order,line)?originalPercent(order,line):Number(old.discount||0);
+     const originalDiscount=originals.get(line);
      writeMark(line,{...metadata,originalDiscount});
    }
    signatures.set(order.uuid,fingerprint(order));
@@ -342,9 +345,10 @@ function apply(order,percent){
  return updateLines(order,eligible,percent);
 }
 function fingerprint(order) {return JSON.stringify([order.fiscal_position_id?.id,order.pricelist_id?.id,order.lines.filter(l=>!isDiscount(l)).map(l=>[l.uuid,l.qty,l.price_unit,l.discount,l.product_id.id,l.refunded_orderline_id?.id,l.tax_ids.map(t=>t.id),read('pb-cart-unit-v1:'+location.host+':'+order.uuid+':'+l.uuid,null)])]);}
-function refreshManaged() {
+function refreshManaged(orders = [pos.getOrder()]) {
  if(applying)return;
- for(const order of pos.models['pos.order'].getAll()) {
+ for(const order of orders) {
+   if(!order)continue;
    if(order.state!=='draft'||order.finalized||order.payment_ids.length)continue;
    const value=state(order);if(value?.v!==3||value.mode!=='percent')continue;
    const fp=fingerprint(order);if(signatures.get(order.uuid)===fp)continue;
@@ -359,9 +363,19 @@ function paintSummary(){
  const target=document.querySelector('.order-summary'),order=pos.getOrder(),value=order&&state(order);let node=document.getElementById('pb-native-discount-summary');
  if(!target||!value||![2,3].includes(value.v)||!value.applied){node?.remove();return;}
  if(!node){node=document.createElement('div');node.id='pb-native-discount-summary';node.className='pbnt-cart-summary';}
- const label=t('优惠合计','Descuento total')+' −'+money(value.applied);if(node.textContent!==label)node.textContent=label;if(node.parentElement!==target)target.append(node);
+ const label=t('额外优惠','Ahorro adicional')+' −'+money(value.applied);if(node.textContent!==label)node.textContent=label;if(node.parentElement!==target)target.append(node);
 }
-function queueRefresh() {if(applying||scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;refreshManaged();paintSummary();});}
+const changedOrders=new Set();
+function queueRefresh(order=pos.getOrder()) {
+ if(order)changedOrders.add(order);
+ if(scheduled)return;
+ scheduled=true;
+ queueMicrotask(()=>{
+   scheduled=false;
+   const orders=[...changedOrders];changedOrders.clear();
+   refreshManaged(orders);paintSummary();
+ });
+}
 async function open() {
  const order=pos.getOrder();if(!order)throw Error(t('请先打开订单。','Abra un pedido.'));
  const info=eligibility(order);editingOrder=order;
@@ -374,25 +388,33 @@ function grossAt(order,line,discount){
  return Number(base.tax_details.raw_total_included_currency??base.tax_details.total_included_currency);
 }
 function renderDiscount(order,info){
- show(t('整单优惠','Descuento del pedido'),`<div class="pbnt-summary"><div class="pbnt-row"><span>${t('可优惠商品','Productos con descuento')}</span><b>${money(info.eligible)}</b></div><div class="pbnt-row pbnt-muted"><span>${t('箱价 / 批发价 · 不参与','Caja / mayoreo · excluidos')}</span><span>${money(info.boxed)}</span></div><div class="pbnt-row pbnt-muted"><span>${t('其他改价 · 不参与','Otros precios modificados')}</span><span>${money(info.other)}</span></div></div><div class="pbnt-fields"><label>${t('优惠比例 %','Descuento %')}<input data-percent type="number" min="0" max="100" step="any" value="${Number.isFinite(percentInput)?percentInput:''}"></label></div><div class="pbnt-row"><span>${t('预计优惠','Descuento estimado')}</span><span data-calculated></span></div><div class="pbnt-row pbnt-total"><span>${t('预计应收','Total estimado')}</span><strong data-total></strong></div><div class="pbnt-muted">${t('折扣直接应用到符合条件的商品行，最终金额以收银台为准。','El descuento se aplica a cada línea elegible. El total final se muestra en caja.')}</div>`,`<button data-clear>${t('清除优惠','Quitar descuento')}</button><button class="pbnt-primary" data-apply>${t('应用优惠','Aplicar descuento')}</button>`);
+ const openedFingerprint=fingerprint(order);
+ show(t('整单优惠','Descuento del pedido'),`<div class="pbnt-summary"><div class="pbnt-row"><span>${t('可优惠商品','Productos con descuento')}</span><b>${money(info.eligible)}</b></div><div class="pbnt-row pbnt-muted"><span>${t('箱价 / 批发价 · 不参与','Caja / mayoreo · excluidos')}</span><span>${money(info.boxed)}</span></div><div class="pbnt-row pbnt-muted"><span>${t('其他改价 · 不参与','Otros precios modificados')}</span><span>${money(info.other)}</span></div></div><div class="pbnt-fields"><label>${t('优惠比例 %','Descuento %')}<input data-percent type="number" min="0" max="100" step="any" value="${Number.isFinite(percentInput)?percentInput:''}"></label></div><div class="pbnt-row"><span>${t('比原有折扣多省','Ahorro adicional')}</span><span data-calculated></span></div><div class="pbnt-row pbnt-total"><span>${t('预计应收','Total estimado')}</span><strong data-total></strong></div><div class="pbnt-muted">${t('折扣直接应用到符合条件的商品行，最终金额以收银台为准。','El descuento se aplica a cada línea elegible. El total final se muestra en caja.')}</div>`,`<button data-clear>${t('清除优惠','Quitar descuento')}</button><button class="pbnt-primary" data-apply>${t('应用优惠','Aplicar descuento')}</button>`);
  modalLanguageRender=()=>renderDiscount(order,info);
  const update=()=>{
    const valid=Number.isFinite(percentInput)&&percentInput>=0&&percentInput<=100;
    let payable=order.totalDue,savings=0;
    if(valid)for(const {line,allowed,gross} of info.rows){
      if(!allowed&&!ownedMark(order,line))continue;
-     const target=percentInput>0&&allowed?percentInput:originalPercent(order,line);
+     const original=originalPercent(order,line);
+     const target=percentInput>0&&allowed?Math.max(percentInput,original):original;
      const net=grossAt(order,line,target);
      payable+=net-grossAt(order,line,Number(line.discount||0));
-     if(allowed&&percentInput>0)savings+=gross-net;
+     if(allowed&&percentInput>0)savings+=grossAt(order,line,original)-net;
    }
    modal.querySelector('[data-total]').textContent=valid?money(round(payable,step())):'—';
    modal.querySelector('[data-calculated]').textContent=valid?money(round(savings,step())):'—';
    modal.querySelector('[data-apply]').disabled=!valid;
+   return round(payable-order.totalDue,step());
  };
  modal.querySelector('[data-percent]').oninput=e=>{percentInput=e.target.valueAsNumber;update();};
  const checkOrder=()=>{if(pos.getOrder()!==editingOrder)throw Error(t('当前订单已切换，请重新打开优惠。','El pedido cambió. Vuelva a abrir el descuento.'));};
- modal.querySelector('[data-apply]').onclick=()=>run(()=>{checkOrder();apply(order,percentInput);closeAfterSave();});
+ modal.querySelector('[data-apply]').onclick=()=>run(()=>{checkOrder();
+   if(!Number.isFinite(percentInput))return;
+   if(fingerprint(order)!==openedFingerprint){renderDiscount(order,eligibility(order));return;}
+   const increase=update();
+   if(increase>0&&!window.confirm(t('本次将多收 ','El total aumentará ')+money(increase)+t('，确认更改？',' ¿Confirmar?')))return;
+   apply(order,percentInput);closeAfterSave();});
  modal.querySelector('[data-clear]').onclick=()=>run(()=>{checkOrder();clear(order);closeAfterSave();});
  function closeAfterSave(){modal.remove();modal=null;paintSummary();notice(t('已更新商品折扣。','Descuento actualizado.'));}
  update();
@@ -401,9 +423,18 @@ async function initialize() {
  tax=window.odoo?.loader?.modules?.get('@account/helpers/account_tax')?.accountTaxHelpers;
  if(!tax)throw Error(t('Odoo 税额计算尚未就绪','El cálculo de impuestos de Odoo aún no está listo.'));
  launch=launcher(t('优惠','Descuento'));
- for(const model of ['pos.order.line','pos.order'])for(const event of ['create','update','delete'])pos.models[model].addEventListener(event,queueRefresh);
- // Cheap fallback for direct assignments from older scripts; no DOM scans or storage enumeration.
- setInterval(()=>{if(!document.hidden)queueRefresh();},750);
+ for(const model of ['pos.order.line','pos.order'])for(const event of ['create','update','delete']){
+   const records=pos.models[model];
+   records.addEventListener(event,data=>{
+     if(applying)return;
+     for(const id of data?.ids||[data?.id]){
+       const record=records.get(id);
+       queueRefresh((model==='pos.order'?record:record?.order_id)||pos.getOrder());
+     }
+   });
+ }
+ // A switched order and legacy direct assignments may not emit model events.
+ setInterval(()=>{if(!document.hidden)queueRefresh(pos.getOrder());},750);
  window[GLOBAL]={version:VERSION,open,applyPercent:apply,apply(order,amount,percent,mode){
    if(mode!=='percent')throw Error(t('请使用百分比优惠。','Use un descuento porcentual.'));
    return apply(order,percent);

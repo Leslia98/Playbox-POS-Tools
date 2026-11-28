@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         Playbox Odoo - 商品与购物车
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.17
+// @version      1.0.18
 // @description  商品与购物车；定向修复候选，已通过本地回归，待安装后组合验收。
 // @author       Playbox
 // @run-at       document-start
 // @match        https://*.odoo.com/pos/ui*
 // @grant        none
+// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-products-cart.user.js
+// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-products-cart.user.js
 // ==/UserScript==
 
 (function () {
@@ -17,7 +19,7 @@ if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostnam
 if (!/^\/pos\/ui(?:\/|$)/.test(location.pathname)) return;
 
 if (document.documentElement?.hasAttribute("data-pb-suite-cart")) return;
-document.documentElement?.setAttribute("data-pb-suite-cart","1.0.17");
+document.documentElement?.setAttribute("data-pb-suite-cart","1.0.18");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -1187,7 +1189,7 @@ const start = () => {
 
         var rows = Array.from(container.querySelectorAll('.orderline'));
         var pos = window.posmodel || window.pos;
-        var order = pos && (typeof pos.get_order === 'function' ? pos.get_order() : pos.selectedOrder);
+        var order = pos && (typeof pos.getOrder === 'function' ? pos.getOrder() : typeof pos.get_order === 'function' ? pos.get_order() : pos.selectedOrder);
         var identity = { indexes: new Map(rows.map(function(line, index) { return [line, index]; })), orderLines: pbToArray(order && (typeof order.get_orderlines === 'function' ? order.get_orderlines() : order.lines)) };
         rows.forEach(function(line) { pbRenderCartImage(container, line, identity); });
     }
@@ -2343,6 +2345,7 @@ const start = () => {
     var cartBatchRerun = false;
     var cartRetryAfter = new Map();
     var cartStockFrame = null;
+    var cartStockWake = null;
     var cartResolvedRows = new WeakMap();
     function scheduleCartStockRefresh() {
         if (cartStockFrame !== null || document.hidden) return;
@@ -2352,7 +2355,7 @@ const start = () => {
         cartExactProducts = new Map();
         cartProductsByLineUuid = new Map();
         var pos = window.posmodel || window.pos;
-        var order = pos && (typeof pos.get_order === 'function' ? pos.get_order() : pos.selectedOrder);
+        var order = pos && (typeof pos.getOrder === 'function' ? pos.getOrder() : typeof pos.get_order === 'function' ? pos.get_order() : pos.selectedOrder);
         var lines = order && (typeof order.get_orderlines === 'function' ? order.get_orderlines() : order.lines) || [];
         Array.from(lines).forEach(function(line) {
             var p = line.get_product ? line.get_product() : line.product_id;
@@ -2448,6 +2451,8 @@ const start = () => {
     }
     function updateCartStocks() {
         if (document.hidden) return;
+        clearTimeout(cartStockWake);
+        var nextCheck = Infinity;
         indexCartProducts();
         var pending = new Set();
         var stockWanted = new Set();
@@ -2475,8 +2480,12 @@ const start = () => {
             // Retain the last successful badge while refreshing; a network failure is not zero stock.
             if (history || stock || hasSpec) renderCartBadges(mainColEl, history ? {} : (stock ? stock.data : {}), hasSpec ? specRpcCache[pid] : '');
             var needsStock = !history && (!stock || Date.now() - stock.time >= 30000);
+            if (!history && stock && !needsStock) nextCheck=Math.min(nextCheck,stock.time+30000);
+            const retryAt=cartRetryAfter.get(pid);
+            if (retryAt>Date.now()) nextCheck=Math.min(nextCheck,retryAt);
             if ((needsStock || !hasSpec) && Date.now() >= (cartRetryAfter.get(pid) || 0)) { pending.add(pid); if (needsStock) stockWanted.add(pid); }
         });
+        if (Number.isFinite(nextCheck)) cartStockWake=setTimeout(scheduleCartStockRefresh,Math.max(1,nextCheck-Date.now()));
         if (!pending.size) return;
         if (cartBatchBusy) { cartBatchRerun = true; return; }
         cartBatchBusy = true;
@@ -2620,9 +2629,6 @@ const start = () => {
         if (document.hidden) return;
         checkOrderLifecycle();
     }, 1000);
-    // New rows refresh through the observer; a five-second check keeps cached
-    // stock within 30-35 seconds without scanning the whole cart each second.
-    setInterval(function() { if (!document.hidden) updateCartStocks(); }, 5000);
     document.addEventListener('visibilitychange', function() { if (!document.hidden) scheduleInventoryDomRefresh(); });
     scheduleInventoryDomRefresh();
 

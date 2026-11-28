@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Playbox Odoo - 界面与快捷操作
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.18
+// @version      1.0.19
 // @description  界面与快捷操作；定向修复候选，已通过本地回归，待安装后组合验收。
 // @author       Playbox
 // @run-at       document-start
@@ -23,7 +23,7 @@ if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostnam
 if (!/^\/pos\/ui(?:\/|$)/.test(location.pathname)) return;
 
 if (document.documentElement?.hasAttribute("data-pb-suite-ui")) return;
-document.documentElement?.setAttribute("data-pb-suite-ui","1.0.18");
+document.documentElement?.setAttribute("data-pb-suite-ui","1.0.19");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -338,6 +338,10 @@ const PBPrefs = (()=>{try{return createSuitePreferences(
 
 // suite-bootstrap-end
 
+let handleCheckoutKey;
+for (const type of ["keydown", "keypress", "keyup"]) {
+    window.addEventListener(type, event => handleCheckoutKey?.(event), true);
+}
 {
 const start = () => {
 (function () {
@@ -580,7 +584,7 @@ const start = () => {
             let lastSum = null;
             const BLACKLIST = ["CORTESÍA", "税费", "IMPUESTO", "DESCUENTO", "GUIA", "折扣"];
 
-            let dirty = true;
+            let countFrame = 0;
             const ownSelector = '#pos-total-qty,.pos-mini-stock-display,.pb-seq-num,.pb-type-group-label,.pb-cart-product-image,.pb-cart-unit-toolbar';
             const relevantSelector = '.order-container,.order-summary';
             function relevantMutation(record) {
@@ -592,14 +596,17 @@ const start = () => {
                 if (record.type === 'attributes' && target?.querySelector(relevantSelector)) return true;
                 return nodes.some(node => node.nodeType === 1 && (node.matches(relevantSelector) || node.querySelector(relevantSelector)));
             }
+            function scheduleCount() {
+                if (!countFrame && !document.hidden) countFrame = requestAnimationFrame(updateCount);
+            }
             const observer = new MutationObserver(records => {
-                if (records.some(relevantMutation)) dirty = true;
+                if (records.some(relevantMutation)) scheduleCount();
             });
             observer.observe(document.body, {subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['class','style','hidden']});
-            document.addEventListener('visibilitychange', () => { if (!document.hidden) dirty = true; });
-            setInterval(() => {
-                if (!dirty || document.hidden) return;
-                dirty = false;
+            document.addEventListener('visibilitychange', scheduleCount);
+            function updateCount() {
+                countFrame = 0;
+                if (document.hidden) return;
                 const container = [...document.querySelectorAll(".order-container")].find(c => getComputedStyle(c).display !== 'none');
                 if (!container) {
                     const s = document.getElementById("pos-total-qty");
@@ -608,19 +615,27 @@ const start = () => {
                 }
 
                 let sum = 0;
-                container.querySelectorAll(".orderline").forEach(line => {
-                    const nameEl = line.querySelector(".product-name");
-                    const qtyEl = line.querySelector(".qty");
-
-                    if (nameEl && qtyEl) {
-                        const name = nameEl.textContent.toUpperCase();
-                        const isIgnored = BLACKLIST.some(k => name.includes(k));
-
-                        if (!isIgnored) {
-                            sum += parseFloat(qtyEl.textContent.trim().replace(",", ".")) || 0;
+                const page = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
+                const pos = page.posmodel || page.pos;
+                const order = container.closest(".product-screen") && pos?.getOrder?.();
+                if (Array.isArray(order?.lines)) {
+                    for (const line of order.lines) {
+                        const name = String(line.full_product_name || line.product_id?.display_name || "").toUpperCase();
+                        if (!BLACKLIST.some(k => name.includes(k))) sum += Number(line.qty) || 0;
+                    }
+                } else {
+                    const parts = new Intl.NumberFormat(document.documentElement.lang || "es-MX").formatToParts(12345.6);
+                    const group = parts.find(p => p.type === "group")?.value || ",";
+                    const decimal = parts.find(p => p.type === "decimal")?.value || ".";
+                    for (const line of container.querySelectorAll(".orderline")) {
+                        const name = line.querySelector(".product-name")?.textContent.toUpperCase();
+                        const qty = line.querySelector(".qty")?.textContent.trim();
+                        if (name && qty && !BLACKLIST.some(k => name.includes(k))) {
+                            sum += parseFloat(qty.split(group).join("").replace(decimal, ".")) || 0;
                         }
                     }
-                });
+                }
+                sum = Number(sum.toFixed(6));
 
                 if (sum !== lastSum || !document.getElementById("pos-total-qty")) {
                     const totalEl = document.querySelector(".order-summary .total");
@@ -641,7 +656,8 @@ const start = () => {
 
                     lastSum = sum;
                 }
-            }, 300);
+            }
+            scheduleCount();
         }
     };
 
@@ -649,8 +665,16 @@ const start = () => {
     // 5. Atajos de Teclado
     // ==========================================
     let paymentEnterPending = false;
-    let paymentEnterLockedUntil = 0;
-    let paymentEnterTimer;
+    let lastCheckoutEnter = -Infinity;
+    let protectNextCart = false;
+    let discardEnterRelease = false;
+    const checkoutPage = () => window.location.pathname.match(/\/(payment|receipt|product)(?:\/|$)/)?.[1];
+    const isEnter = e => e.key === "Enter" || e.code === "NumpadEnter";
+    function resetCheckoutKeys() {
+        lastCheckoutEnter = -Infinity;
+        protectNextCart = false;
+        discardEnterRelease = false;
+    }
     let paymentValidationButton = null;
 
     // Odoo puede escuchar otras fases del mismo Enter (keypress/keyup).
@@ -659,23 +683,60 @@ const start = () => {
         event.preventDefault();
         event.stopImmediatePropagation();
     };
-    for (const type of ["keypress", "keyup"]) {
-        window.addEventListener(type, (event) => {
-            if (event.key !== "Enter" || !paymentEnterPending) return;
+    window.addEventListener("blur", () => {
+        paymentEnterPending = false;
+        paymentValidationButton = null;
+        resetCheckoutKeys();
+    });
+    window.addEventListener("pointerdown", resetCheckoutKeys, true);
+    window.addEventListener("click", e => {
+        const page = checkoutPage();
+        if ((page === "payment" && e.target.closest?.(".validation-button")) ||
+            (page === "receipt" && e.target.closest?.('[name="done"]'))) {
+            lastCheckoutEnter = performance.now();
+            protectNextCart = true;
+        }
+    }, true);
+    handleCheckoutKey = e => {
+        if (e.type !== "keydown") return finishCheckoutEnter(e);
+        if (!isEnter(e)) { resetCheckoutKeys(); return; }
+        if (e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+        if (e.target?.closest?.('textarea,select,[contenteditable="true"],input:not([type="button"]):not([type="submit"]),[role="dialog"],dialog,.modal,.popup')) return;
+        const page = checkoutPage();
+        const now = performance.now();
+        const checkout = page === "payment" || page === "receipt";
+        const nextCart = page === "product" && protectNextCart;
+        if (!checkout && !nextCart) return;
+        if (pbVisibleSuiteModal()) return;
+        const block = nextCart || e.repeat || now - lastCheckoutEnter < 900;
+        lastCheckoutEnter = now;
+        protectNextCart = true;
+        if (block) {
+            consumePaymentEnter(e);
+            // A held first key must still deliver its original validation on release.
+            if (!paymentEnterPending) discardEnterRelease = true;
+        }
+    };
+    function finishCheckoutEnter(event) {
+            if (!isEnter(event)) return;
+            if (discardEnterRelease) {
+                consumePaymentEnter(event);
+                if (event.type === "keyup") discardEnterRelease = false;
+                return;
+            }
+            if (!paymentEnterPending) return;
             consumePaymentEnter(event);
-            if (type === "keyup") {
+            if (event.type === "keyup") {
                 paymentEnterPending = false;
-                clearTimeout(paymentEnterTimer);
                 const button = paymentValidationButton;
                 paymentValidationButton = null;
                 // Validar después de terminar el evento, incluso si Odoo había
                 // registrado un listener de keyup antes que Tampermonkey.
                 if (button) setTimeout(() => {
-                    if (window.location.href.includes("/payment") && button.isConnected &&
+                    if (checkoutPage() === "payment" && button.isConnected &&
                         !button.disabled && !button.classList.contains("disabled")) button.click();
                 }, 0);
             }
-        }, true);
     }
 
     function pbVisibleSuiteModal() {
@@ -709,8 +770,6 @@ const start = () => {
                     // Consume the matching suffix without queuing payment validation.
                     paymentValidationButton = null;
                     paymentEnterPending = true;
-                    clearTimeout(paymentEnterTimer);
-                    paymentEnterTimer = setTimeout(() => { paymentEnterPending = false; }, 2000);
                     confirmBtn.click();
                 }
             }
@@ -720,18 +779,6 @@ const start = () => {
                 e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
             }
             return;
-        }
-
-        if (k === "Enter" && PBPrefs.get("enable_Enter", true)) {
-            const modalContent = document.querySelector(".modal-content, .popup");
-            if (modalContent) {
-                const confirmBtn = modalContent.querySelector(".btn-primary, .button.confirm");
-                if (confirmBtn && !confirmBtn.disabled && !confirmBtn.classList.contains("disabled")) {
-                    e.preventDefault(); e.stopPropagation();
-                    confirmBtn.click();
-                    return;
-                }
-            }
         }
 
         if (k === 'F3' || k === 'F4') {
@@ -753,9 +800,9 @@ const start = () => {
 
         if (["F1","F2","F3","F6","F7","F8","F9","F10"].includes(k)) e.preventDefault();
 
-        const href = window.location.href;
-        const inProduct = href.includes("/product") || !href.includes("/payment");
-        const inPayment = href.includes("/payment");
+        const page = checkoutPage();
+        const inProduct = page === "product";
+        const inPayment = page === "payment";
 
         if (inProduct) {
             if (k === "F1" && PBPrefs.get("enable_F1", true)) { const b = document.querySelector(".pay-order-button"); if(b) b.click(); }
@@ -767,11 +814,6 @@ const start = () => {
             if (k === "F9" && PBPrefs.get("enable_F9", true)) { const b = document.querySelector(".numpad-price"); if(b) {b.click(); showTip(pbUiPair("💲 价格","💲 Precio"));} }
             if (k === "F10" && PBPrefs.get("enable_F10", true)) { const b = document.querySelector(".list-plus-btn"); if(b) {b.click(); showTip(pbUiPair("🛒 新订单","🛒 Nueva Orden"));} }
 
-            if (k === "Enter" && PBPrefs.get("enable_Enter", true)) {
-                if (document.querySelector(".modal, .popup")) return;
-                const b = document.querySelector("button.o-default-button");
-                if(b) { b.click(); showTip(pbUiPair("✅ 添加","✅ Agregar")); }
-            }
         }
 
         if (inPayment) {
@@ -780,18 +822,8 @@ const start = () => {
                 if (document.querySelector(".modal, .popup")) return;
                 consumePaymentEnter(e);
                 paymentEnterPending = true;
-                clearTimeout(paymentEnterTimer);
-                paymentEnterTimer = setTimeout(() => {
-                    paymentEnterPending = false;
-                    paymentValidationButton = null;
-                }, 2000);
-
-                // Una pulsación prolongada o dos Enter rápidos no validan dos veces.
-                const now = Date.now();
-                if (e.repeat || now < paymentEnterLockedUntil) return;
                 const b = document.querySelector(".validation-button");
                 if (b && !b.disabled && !b.classList.contains("disabled")) {
-                    paymentEnterLockedUntil = now + 500;
                     paymentValidationButton = b;
                 }
                 return;

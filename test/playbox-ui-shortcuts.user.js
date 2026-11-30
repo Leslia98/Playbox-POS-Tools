@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Playbox Odoo - 界面与快捷操作
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.21
-// @description  界面与快捷操作；定向修复候选，已通过本地回归，待安装后组合验收。
+// @version      1.0.22
+// @description  POS 键盘快捷操作和购物车件数显示。左右切换已有订单，上下选择数量和价格，支持中文和西语。
 // @author       Playbox
 // @run-at       document-start
 // @match        https://pb-11-23.odoo.com/pos/ui*
@@ -23,7 +23,7 @@ if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostnam
 if (!/^\/pos\/ui(?:\/|$)/.test(location.pathname)) return;
 
 if (document.documentElement?.hasAttribute("data-pb-suite-ui")) return;
-document.documentElement?.setAttribute("data-pb-suite-ui","1.0.21");
+document.documentElement?.setAttribute("data-pb-suite-ui","1.0.22");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -779,10 +779,86 @@ const start = () => {
         return null;
     }
 
+    function usableButton(button) {
+        return button && !button.disabled && !button.matches('.disabled,[aria-disabled="true"]');
+    }
+
+    function selectNumpadMode(mode) {
+        const quantity = mode === "quantity";
+        const selector = quantity ? "button.numpad-qty" : "button.numpad-price";
+        const button = Array.from(document.querySelectorAll(".product-screen " + selector))
+            .find(node => node.getClientRects().length && usableButton(node));
+        if (!button) return false;
+        // Clicking an already active mode would reset Odoo's pending number input.
+        if (!button.classList.contains("active")) button.click();
+        showTip(quantity ? pbUiPair("🔢 数量", "🔢 Cantidad") : pbUiPair("💲 价格", "💲 Precio"));
+        return true;
+    }
+
+    const orderTabSelector = ".floating-order-container > button:first-of-type";
+    function selectAdjacentTab(container, direction) {
+        const tabs = Array.from(container.querySelectorAll(orderTabSelector)).filter(usableButton);
+        const current = tabs.findIndex(tab => tab.classList.contains("active"));
+        if (current < 0 || tabs.length < 2) return false;
+        tabs[(current + direction + tabs.length) % tabs.length].click();
+        return true;
+    }
+
+    let openingOrderPicker = false;
+    function switchOrder(direction) {
+        const header = document.querySelector(".pos-leftheader");
+        if (!header || !header.getClientRects().length) return false;
+        const list = header.querySelector(".list-container-items");
+        if (!list) return false;
+        // On desktop Odoo keeps even overflowed tabs in their displayed order in this list.
+        if (list.querySelector(orderTabSelector)) return selectAdjacentTab(list, direction);
+
+        // On a compact register Odoo renders the tabs only inside its order picker.
+        const picker = list.parentElement?.parentElement?.querySelector("button.fa-caret-down");
+        if (!usableButton(picker) || !picker.getClientRects().length) return false;
+        if (openingOrderPicker) return true;
+        openingOrderPicker = true;
+        function finish() {
+            observer.disconnect();
+            clearTimeout(timeout);
+            openingOrderPicker = false;
+        }
+        function onPickerRendered() {
+            if (checkoutPage() !== "product") { finish(); return; }
+            const items = document.querySelector(".modal .list-container-items");
+            if (!items || !items.querySelector(orderTabSelector)) return;
+            finish();
+            if (!selectAdjacentTab(items, direction)) items.closest(".modal")?.querySelector(".btn-close")?.click();
+        }
+        const observer = new MutationObserver(onPickerRendered);
+        const timeout = setTimeout(finish, 1800);
+        observer.observe(document.body, { childList: true, subtree: true });
+        picker.click();
+        onPickerRendered();
+        return true;
+    }
+
+    function handleProductArrow(e) {
+        if (e.shiftKey || checkoutPage() !== "product") return;
+        const editing = 'input,textarea,select,[role="textbox"],[role="combobox"],[role="menu"],[role="listbox"],[role="slider"],[role="spinbutton"]';
+        if (e.composedPath().some(node => node.isContentEditable || node.matches?.(editing))) return;
+        const popup = 'dialog[open],[role="dialog"],[aria-modal="true"],.o-dropdown--menu,.dropdown-menu.show';
+        if (pbVisibleSuiteModal() || Array.from(document.querySelectorAll(popup)).some(node => node.getClientRects().length)) return;
+        const horizontal = e.key === "ArrowLeft" || e.key === "ArrowRight";
+        if (!PBPrefs.get(horizontal ? "enable_order_arrows" : "enable_mode_arrows", true)) return;
+        const handled = horizontal ? switchOrder(e.key === "ArrowLeft" ? -1 : 1)
+            : selectNumpadMode(e.key === "ArrowUp" ? "quantity" : "price");
+        if (handled) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }
+
     document.addEventListener("keydown", (e) => {
         const k = e.key;
         if (e.isComposing || e.keyCode === 229 || e.repeat || e.defaultPrevented) return;
         if (e.ctrlKey || e.altKey || e.metaKey) return;
+        if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(k)) {
+            handleProductArrow(e);
+            return;
+        }
         const isInput = e.target?.matches?.("input,textarea,select,[contenteditable=true]");
         const suiteModal = pbVisibleSuiteModal();
         if (suiteModal) {
@@ -835,8 +911,8 @@ const start = () => {
 
             if (k === "F6" && PBPrefs.get("enable_F6", true)) clickInModal('i[aria-label="Lista de precios"]', pbUiPair("价格表","Lista de precios"));
             if (k === "F7" && PBPrefs.get("enable_F7", true)) clickInModal(".fa-trash", pbUiPair("取消","Cancelar"));
-            if (k === "F8" && PBPrefs.get("enable_F8", true)) { const b = document.querySelector(".numpad-qty"); if(b) {b.click(); showTip(pbUiPair("🔢 数量","🔢 Cantidad"));} }
-            if (k === "F9" && PBPrefs.get("enable_F9", true)) { const b = document.querySelector(".numpad-price"); if(b) {b.click(); showTip(pbUiPair("💲 价格","💲 Precio"));} }
+            if (k === "F8" && PBPrefs.get("enable_F8", true)) selectNumpadMode("quantity");
+            if (k === "F9" && PBPrefs.get("enable_F9", true)) selectNumpadMode("price");
             if (k === "F10" && PBPrefs.get("enable_F10", true)) { const b = document.querySelector(".list-plus-btn"); if(b) {b.click(); showTip(pbUiPair("🛒 新订单","🛒 Nueva Orden"));} }
 
         }
@@ -942,6 +1018,8 @@ const start = () => {
         addToggle("enable_anti_sleep", pbUiText("🛡️ 页面保活","🛡️ Modo Anti-Suspensión"));
         addToggle("enable_search_fix", pbUiText("搜索响应优化","Corrección Búsqueda (Anti-Lag)"));
         addToggle("showTips", pbUiText("显示提示","Mostrar Burbujas"));
+        addToggle("enable_order_arrows", pbUiText("← 上一单 / → 下一单", "← Pedido anterior / → Pedido siguiente"));
+        addToggle("enable_mode_arrows", pbUiText("↑ 数量 / ↓ 价格", "↑ Cantidad / ↓ Precio"));
         addToggle("imagePreview", pbUiText("图片预览","Vista Previa Imágenes"));
 
         const sz = PBPrefs.get("imageSize", "large");

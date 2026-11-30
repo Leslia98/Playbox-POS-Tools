@@ -21,8 +21,12 @@
 | [小票与打印](./playbox-receipt-printing.user.js) | 1.0.19 |
 | [拆色与制造](./playbox-color-manufacturing.user.js) | 1.0.18 |
 | [现金明细](./playbox-cash-details.user.js) | 1.0.18 |
-| [界面与快捷操作](./playbox-ui-shortcuts.user.js) | 1.0.21 |
+| [界面与快捷操作](./playbox-ui-shortcuts.user.js) | 1.0.22 |
 | [订单工具](./playbox-order-tools.user.js) | 1.0.19 |
+
+在 POS 商品页，← 上一张已有订单，→ 下一张。选中商品行后，↑ 选择数量（Cant.），↓ 选择价格（Precio）。两组方向键可以在原快捷操作脚本的菜单里分别开关。
+
+HR27 的盘点填表需要门店自己的 Google 表格和私有接收地址，单独提供配置包。可在包内离线生成原盘点脚本和 Google 接收文件。[盘点安装说明](./hr27-stocktake/README.md) · [下载 HR27 盘点配置包](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-HR27-Stocktake.zip)
 
 ## 发布版下载 · 配货、补货与调货
 

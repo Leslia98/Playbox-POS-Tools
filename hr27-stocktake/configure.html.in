@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HR27 盘点配置</title>
+<style>
+body{font:16px/1.6 system-ui,sans-serif;max-width:42rem;margin:3rem auto;padding:0 1rem;color:#18352c}
+h1{font-size:1.55rem}label{display:block;margin:1.25rem 0 .35rem}input{width:100%;box-sizing:border-box;padding:.65rem}
+button{margin:.6rem 0;padding:.55rem .85rem;cursor:pointer}output{display:block;margin:1rem 0}
+</style>
+<h1>HR27 盘点配置</h1><p>先生成 Google 接收代码。部署接收端后，再生成浏览器脚本。两个网址只在本机处理。</p>
+<label for="sheet">「每日盘点」工作表网址（含 gid）</label><input id="sheet" type="url" autocomplete="off">
+<button id="receiver">下载 Google 接收代码</button>
+<label for="deployment">Google Web 应用部署网址（以 /exec 结尾）</label><input id="deployment" type="url" autocomplete="off">
+<button id="client">下载 HR27 盘点脚本</button><output id="status" role="status"></output>
+<script id="templates" type="application/json">__PB_EMBEDDED_TEMPLATES__</script>
+<script>
+const field = id => document.getElementById(id);
+const templates = JSON.parse(field('templates').textContent);
+function sourceFor(kind) {
+  const sheet = new URL(field('sheet').value.trim());
+  const match = sheet.pathname.match(/^\/spreadsheets\/(?:u\/\d+\/)?d\/([\w-]+)(?:\/|$)/);
+  const tab = new URLSearchParams(sheet.hash.slice(1)).get('gid') ?? sheet.searchParams.get('gid');
+  if (sheet.origin !== 'https://docs.google.com' || !match || !/^(0|[1-9]\d*)$/.test(tab ?? '') || !Number.isSafeInteger(Number(tab)))
+    throw Error('请从「每日盘点」标签复制含 gid 的 Google 表格网址。');
+  let source = templates[kind].replaceAll('__PB_SHEET_ID__',match[1]).replaceAll('__PB_TAB_ID__',tab);
+  if (kind === 'client') {
+    const app = new URL(field('deployment').value.trim());
+    const route = app.pathname.match(/^\/macros\/(?:u\/\d+\/)?s\/([\w-]+)\/exec\/?$/);
+    if (app.origin !== 'https://script.google.com' || !route) throw Error('请填写部署为 Web 应用后得到的 Google /exec 网址。');
+    source = source.replaceAll('__PB_DEPLOYMENT_ID__',route[1]);
+  }
+  return source;
+}
+for (const kind of ['receiver','client']) {
+  field(kind).addEventListener('click', () => {
+    try {
+      const url = URL.createObjectURL(new Blob([sourceFor(kind)],{type:'text/plain;charset=utf-8'}));
+      const link = document.createElement('a');
+      link.href=url; link.download=kind === 'receiver' ? 'receiver.gs' : 'playbox-hr27-stocktake.user.js';
+      link.click(); setTimeout(()=>URL.revokeObjectURL(url),5000);
+      field('status').textContent='已生成 '+link.download;
+    } catch (err) {
+      field('status').textContent=err instanceof TypeError ? '请填写完整的 Google 网址。' : err.message;
+    }
+  });
+}
+</script></html>

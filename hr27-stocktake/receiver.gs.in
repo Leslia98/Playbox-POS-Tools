@@ -1,0 +1,190 @@
+const PB_SHEET = '__PB_SHEET_ID__';
+const PB_TAB = __PB_TAB_ID__;
+const PB_CHANNEL = 'playbox.hr27.stocktake.v1';
+const PB_NOTE = 'Playbox HR27 / Odoo\n';
+
+function target_() {
+  const book = SpreadsheetApp.openById(PB_SHEET);
+  const sheet = book.getSheetById(PB_TAB);
+  if (!sheet || sheet.getName() !== '每日盘点' ||
+      sheet.getRange(4, 1, 1, 7).getDisplayValues()[0].join('|') !== '日期|盘点人|产品名称|库存数|盘点数|差异|备注') {
+    throw Error('工作表或第 4 行表头已变更，请核对。');
+  }
+  return {sheet: sheet, zone: book.getSpreadsheetTimeZone()};
+}
+
+function checkHR27Connection() {
+  target_();
+  return {sheet: PB_SHEET, tab: PB_TAB, channel: PB_CHANNEL};
+}
+
+function validate_(e) {
+  if (!e || e.site !== 'playboxelectronics1.odoo.com' || !Number.isSafeInteger(e.id) || e.id < 1 ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(e.day) || !Number.isFinite(Date.parse(e.day + 'T12:00:00Z')) ||
+      new Date(e.day + 'T12:00:00Z').toISOString().slice(0, 10) !== e.day ||
+      typeof e.sku !== 'string' || !e.sku.trim() || e.sku.length > 200 ||
+      [e.before, e.counted, e.delta].some(x => !Number.isFinite(x) || Math.abs(x) > Number.MAX_SAFE_INTEGER) ||
+      Math.abs(e.counted - e.before - e.delta) > 0.000001) throw Error('来源或盘点数值核对失败。');
+  return [e.id, e.day, e.sku, e.before, e.counted, e.delta];
+}
+
+function dateString_(value, zone) {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return new Date(Date.UTC(1899, 11, 30) + Math.floor(value) * 86400000).toISOString().slice(0, 10);
+  }
+  return value instanceof Date ? Utilities.formatDate(value, zone, 'yyyy-MM-dd') : String(value || '').trim();
+}
+
+function marker_(note) {
+  if (!note.startsWith(PB_NOTE)) return null;
+  const entry = JSON.parse(note.slice(PB_NOTE.length));
+  if (!Array.isArray(entry.data) || entry.data.length !== 6) throw Error('盘点来源备注需要核对。');
+  return entry;
+}
+
+function findRow_(sheet, zone, data) {
+  const length = Math.max(1, sheet.getLastRow() - 4);
+  const range = sheet.getRange(5, 1, length, 7);
+  const values = range.getValues(), notes = range.getNotes(), formulas = range.getFormulas();
+  const inputs = [0, 1, 2, 3, 4, 6];
+  let lastRow = 4, day = '', lastDay = '', gap = null;
+  for (let i = 0; i < length; i++) {
+    const v = values[i], row = i + 5, note = notes[i][2], mark = marker_(note);
+    if (mark) {
+      const old = (mark.retired || []).find(entry => entry[0] === data[0]);
+      const receipt = mark.data[0] === data[0] ? mark.data : old;
+      if (receipt) {
+        if (JSON.stringify(receipt) !== JSON.stringify(data)) throw Error('同一 Odoo 编号的数据已变更，请核对。');
+        return {row, first: mark.first, done: old === receipt || mark.done, reserved: true, retired: mark.retired || []};
+      }
+    }
+    if (v[0] !== '') day = dateString_(v[0], zone);
+    const occupied = inputs.some(c => v[c] !== '' || formulas[i][c] || (c !== 2 && notes[i][c]));
+    if (occupied || note) { lastRow = row; lastDay = day; }
+    // Only a completed, intentionally cleared record from this same day may surrender its row.
+    // Keep its receipt in the replacement note so a retry from another browser cannot bring it back.
+    if (!gap && !occupied && day === data[1] && (!note || (mark && mark.done && mark.data[1] === day))) {
+      gap = {row, first: false, retired: mark ? (mark.retired || []).concat([mark.data]) : []};
+    }
+  }
+  return gap || {row: lastRow + 1, first: lastDay !== data[1], retired: []};
+}
+
+function stocktakeFormulas_(r) {
+  const inputs = 'COUNTA(A' + r + ':E' + r + ',G' + r + ')';
+  const dates = '$A$4:A' + r, people = '$B$4:B' + r, days = '$H$4:H' + r;
+  const date = '=IF(' + inputs + '=0,"",XLOOKUP(TRUE,ARRAYFORMULA(ISNUMBER(' + dates + ')),' + dates + ',"",0,-1))';
+  const person = '=IF(OR(' + inputs + '=0,H' + r + '=""),"",XLOOKUP(1,ARRAYFORMULA((' +
+    days + '=H' + r + ')*(' + people + '<>"")),' + people + ',"",0,-1))';
+  return {
+    difference: '=IF(COUNT(D' + r + ':E' + r + ')=2,E' + r + '-D' + r + ',"")',
+    helpers: [date, person,
+      '=IF(OR(C' + r + '="",H' + r + '=""),"",IF(COUNTIFS($H$4:H' + r + ',H' + r + ',$C$4:C' + r + ',C' + r + ')>1,"当天重复盘点",""))']
+  };
+}
+
+function ensureFormulas_(sheet, r) {
+  const formulas = stocktakeFormulas_(r);
+  sheet.getRange(r, 6).setFormula(formulas.difference);
+  sheet.getRange(r, 8, 1, 3).setFormulas([formulas.helpers]);
+}
+
+// Called only inside the private Google web app. The stable note survives a lost reply.
+function receiveHR27(event) {
+  const data = validate_(event);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const target = target_();
+    const sheet = target.sheet;
+    const info = findRow_(sheet, target.zone, data);
+    const r = info.row;
+    if (info.done) return {id: event.id, row: r};
+    if (r > sheet.getMaxRows()) {
+      const max = sheet.getMaxRows();
+      sheet.insertRowsAfter(max, 32);
+      sheet.getRange(max, 1, 1, 10).copyFormatToRange(sheet, 1, 10, max + 1, max + 32);
+    }
+    const report = sheet.getParent().getSheetByName('型号汇总');
+    if (report && r > report.getMaxRows()) {
+      const last = report.getMaxRows();
+      report.insertRowsAfter(last, r - last + 31);
+      report.getRange(last, 1, 1, 11).copyFormatToRange(report, 1, 11, last + 1, r + 31);
+    }
+    const product = sheet.getRange(r, 3);
+    const mark = done => PB_NOTE + JSON.stringify({data: data, first: info.first, done: done, retired: info.retired || []});
+    if (!info.reserved) {
+      product.setNote(mark(false));
+      SpreadsheetApp.flush();
+    }
+    const cells = sheet.getRange(r, 1, 1, 5).getValues()[0];
+    if ((cells[0] !== '' && dateString_(cells[0], target.zone) !== event.day) ||
+        (cells[2] !== '' && cells[2] !== event.sku) ||
+        (cells[3] !== '' && cells[3] !== event.before) ||
+        (cells[4] !== '' && cells[4] !== event.counted)) throw Error('目标行已有其他内容，请核对第 ' + r + ' 行。');
+    if (info.first && cells[0] === '') {
+      sheet.getRange(r, 1).setValue(Utilities.parseDate(event.day, target.zone, 'yyyy-MM-dd'));
+    }
+    if (cells[2] === '') product.setRichTextValue(SpreadsheetApp.newRichTextValue().setText(event.sku).build());
+    sheet.getRange(r, 4, 1, 2).setValues([[event.before, event.counted]]);
+    ensureFormulas_(sheet, r);
+    SpreadsheetApp.flush();
+    const actual = sheet.getRange(r, 3, 1, 6).getValues()[0];
+    if (actual[0] !== event.sku || actual[1] !== event.before || actual[2] !== event.counted ||
+        typeof actual[3] !== 'number' || Math.abs(actual[3] - event.delta) > 0.000001 ||
+        dateString_(actual[5], target.zone) !== event.day) throw Error('已写入，正在等待表格复核。');
+    product.setNote(mark(true));
+    SpreadsheetApp.flush();
+    return {id: event.id, row: r};
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function doGet() {
+  return HtmlService.createHtmlOutput('<!doctype html><html lang="zh"><meta charset="utf-8"><title>HR27 盘点同步</title>' +
+    '<style>body{font:16px system-ui;color:#263629;margin:3rem auto;padding:0 1.5rem;max-width:42rem}h1{font-size:24px}p{line-height:1.6}</style>' +
+    '<h1>HR27 盘点同步</h1><p id="state">正在核对「每日盘点」表…</p>' +
+    '<script>(' + receiverPage_.toString() + ')(' + JSON.stringify(PB_CHANNEL) + ',' + JSON.stringify(PB_SHEET) + ');</script></html>')
+    .setTitle('HR27 盘点同步');
+}
+
+function receiverPage_(channel, sheetId) {
+  const host = 'https://script.google.com';
+  const state = document.getElementById('state');
+  const send = value => window.top.postMessage(Object.assign({channel: channel, sheet: sheetId}, value), host);
+  let ready = false;
+  let writing = false;
+  window.addEventListener('message', e => {
+    const m = e.data;
+    if (!ready || e.source !== window.top || e.origin !== host || !m || m.channel !== channel || m.sheet !== sheetId) return;
+    if (m.type === 'hello') {
+      send({type: 'ready'});
+      return;
+    }
+    if (m.type !== 'write' || typeof m.nonce !== 'string' || writing || !m.event) return;
+    writing = true;
+    google.script.run.withSuccessHandler(result => {
+      writing = false;
+      state.textContent = '已同步 ' + m.event.sku + '，每日盘点第 ' + result.row + ' 行。';
+      send({type: 'saved', nonce: m.nonce, id: result.id, row: result.row});
+    }).withFailureHandler(err => {
+      writing = false;
+      state.textContent = err.message || '写入失败，将重试。';
+      send({type: 'failed', nonce: m.nonce, id: m.event.id, message: state.textContent});
+    }).receiveHR27(m.event);
+  });
+  function connect() {
+    google.script.run.withSuccessHandler(result => {
+      if (result.sheet !== sheetId || result.tab !== __PB_TAB_ID__) return;
+      ready = true;
+      state.textContent = '每日盘点表已连接，可以切回 Odoo。';
+      send({type: 'ready'});
+    }).withFailureHandler(err => {
+      state.textContent = err.message || '暂时无法连接盘点表。';
+      setTimeout(connect, 30000);
+    }).checkHR27Connection();
+  }
+  connect();
+  setInterval(() => { if (ready) send({type: 'ready'}); }, 8000);
+}

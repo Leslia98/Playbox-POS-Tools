@@ -1,0 +1,61 @@
+name: Publish the Odoo domain-compatible suite
+on:
+  push:
+    branches: [publish/odoo-domains-2026-11-30]
+    paths: ['.github/workflows/publish-odoo-domains.yml', 'release-inputs/**']
+permissions:
+  contents: write
+concurrency: publish-playbox-odoo-domains-20261130
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_REPO: Leslia98/Playbox-POS-Tools
+      TAG: odoo-domains-2026.11.30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: publication
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          path: suite
+      - name: Rebuild the reviewed main and develop revisions
+        id: revision
+        run: |
+          git -C suite config user.name 'github-actions[bot]'
+          git -C suite config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C suite fetch origin refs/heads/main:refs/remotes/origin/main refs/heads/develop:refs/remotes/origin/develop
+          python3 publication/release-inputs/prepare.py suite publication/release-inputs/odoo-domains.patch --publish
+      - name: Test the exact release source and validate every download
+        env:
+          MAIN_REV: ${{ steps.revision.outputs.main }}
+        run: |
+          mkdir "$RUNNER_TEMP/domain-source"
+          git -C suite archive "$MAIN_REV" | tar -x -C "$RUNNER_TEMP/domain-source"
+          node publication/release-inputs/domain-qa.cjs "$RUNNER_TEMP/domain-source"
+          python3 publication/release-inputs/package.py suite "$MAIN_REV" assets
+      - name: Update both branches together
+        env:
+          MAIN_REV: ${{ steps.revision.outputs.main }}
+          DEVELOP_REV: ${{ steps.revision.outputs.develop }}
+        run: git -C suite push --atomic origin "$MAIN_REV:refs/heads/main" "$DEVELOP_REV:refs/heads/develop"
+      - name: Publish the verified release and all assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAIN_REV: ${{ steps.revision.outputs.main }}
+        run: |
+          if existing=$(gh release view "$TAG" --json isDraft,targetCommitish 2>/dev/null); then
+            test "$(jq -r .targetCommitish <<< "$existing")" = "$MAIN_REV"
+            if test "$(jq -r .isDraft <<< "$existing")" = false; then
+              test "$(gh release view "$TAG" --json assets --jq '.assets | length')" -eq 19
+              exit 0
+            fi
+          else
+            gh release create "$TAG" --draft --target "$MAIN_REV" --title 'Playbox Odoo 域名通用版' --notes-file publication/release-inputs/notes.md
+          fi
+          gh release upload "$TAG" --clobber assets/*
+          test "$(gh release view "$TAG" --json assets --jq '.assets | length')" -eq 19
+          gh release edit "$TAG" --draft=false --latest

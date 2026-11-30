@@ -1,0 +1,962 @@
+diff --git a/README.md b/README.md
+index be35a54c4a850c16c006c48ae205dcb186a51a29..5efed26e7a550a7c8f5f16f9f31114effdb70a35 100644
+--- a/README.md
++++ b/README.md
+@@ -2,3 +2,5 @@
+ 
+-平板和电脑使用同一份油猴脚本。在 Tampermonkey 中导入需要的脚本，刷新 Odoo 页面即可使用。
++平板和电脑使用同一份脚本。支持 HTTPS 下的 Odoo 正式站、测试站、Odoo.sh 和自定义域名。POS 脚本在收银页启动，后台脚本在对应的 Odoo 应用页启动。
++
++[下载 Odoo 域名通用完整包](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-Odoo-Universal.zip)。解压后，在油猴或暴力猴中导入里面的 `Playbox-All-Userscripts.zip`，启用后刷新 Odoo。旧版显示「配货中心 测试库专用」时，启用「配货中心 正式版」并停用旧测试副本。HR27 目录中的配置页用于把自己的盘点表绑定到指定站点。
+ 
+@@ -12,15 +14,15 @@
+ | --- | --- |
+-| [配货中心 正式版](./playbox-fulfillment.user.js) | 1.2.18.17 |
+-| [补货提醒](./playbox-replenishment.user.js) | 0.1.29 |
+-| [快捷调货](./playbox-transfer.user.js) | 0.2.17 |
+-| [优惠](./playbox-discount.user.js) | 0.2.12 |
+-| [仓库路线与收藏](./playbox-warehouse-routes.user.js) | 1.0.24 |
+-| [包装条码与单位](./playbox-packaging-barcodes.user.js) | 1.0.22 |
+-| [历史库存查询](./playbox-stock-history.user.js) | 1.0.28 |
+-| [商品与购物车](./playbox-products-cart.user.js) | 1.0.18 |
+-| [小票与打印](./playbox-receipt-printing.user.js) | 1.0.19 |
+-| [拆色与制造](./playbox-color-manufacturing.user.js) | 1.0.18 |
+-| [现金明细](./playbox-cash-details.user.js) | 1.0.18 |
+-| [界面与快捷操作](./playbox-ui-shortcuts.user.js) | 1.0.22 |
+-| [订单工具](./playbox-order-tools.user.js) | 1.0.19 |
++| [配货中心 正式版](./playbox-fulfillment.user.js) | 1.2.18.18 |
++| [补货提醒](./playbox-replenishment.user.js) | 0.1.30 |
++| [快捷调货](./playbox-transfer.user.js) | 0.2.18 |
++| [优惠](./playbox-discount.user.js) | 0.2.13 |
++| [仓库路线与收藏](./playbox-warehouse-routes.user.js) | 1.0.25 |
++| [包装条码与单位](./playbox-packaging-barcodes.user.js) | 1.0.23 |
++| [历史库存查询](./playbox-stock-history.user.js) | 1.0.29 |
++| [商品与购物车](./playbox-products-cart.user.js) | 1.0.19 |
++| [小票与打印](./playbox-receipt-printing.user.js) | 1.0.20 |
++| [拆色与制造](./playbox-color-manufacturing.user.js) | 1.0.19 |
++| [现金明细](./playbox-cash-details.user.js) | 1.0.19 |
++| [界面与快捷操作](./playbox-ui-shortcuts.user.js) | 1.0.23 |
++| [订单工具](./playbox-order-tools.user.js) | 1.0.20 |
+ 
+@@ -36,5 +38,5 @@ HR27 的盘点填表需要门店自己的 Google 表格和私有接收地址，
+ | --- | --- | --- |
+-| 配货中心 | 1.2.18.17 | [安装配货中心](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/playbox-fulfillment.user.js) |
+-| 补货提醒 | 0.1.29 | [安装补货提醒](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/playbox-replenishment.user.js) |
+-| 快捷调货 | 0.2.17 | [安装快捷调货](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/playbox-transfer.user.js) |
++| 配货中心 | 1.2.18.18 | [安装配货中心](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/playbox-fulfillment.user.js) |
++| 补货提醒 | 0.1.30 | [安装补货提醒](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/playbox-replenishment.user.js) |
++| 快捷调货 | 0.2.18 | [安装快捷调货](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/playbox-transfer.user.js) |
+ 
+diff --git a/hr27-stocktake/README.md b/hr27-stocktake/README.md
+index c3e933f50b6917c730269a46d3715abc36296b6b..09eab7985c8c904cfe70aabe4bde18e1c2561479 100644
+--- a/hr27-stocktake/README.md
++++ b/hr27-stocktake/README.md
+@@ -8,6 +8,6 @@
+ 
+-1. 下载并解压发布页的 `Playbox-HR27-Stocktake.zip`。打开 `configure.html`，粘贴「每日盘点」工作表的网址（包含 `gid`），先下载接收代码。
++1. 下载并解压发布页的 `Playbox-HR27-Stocktake.zip`，或打开完整包中的 `HR27-Stocktake` 文件夹。打开 `configure.html`，填入要写表的 HTTPS Odoo 正式站网址和「每日盘点」工作表的网址（包含 `gid`）。可以另填一个只预览的测试站。先下载接收代码。
+ 2. 在这份 Google 表格中打开「扩展程序 → Apps 脚本」，放入刚下载的 `receiver.gs` 和包内的 `background.gs`。工作表需名为「每日盘点」，第 4 行 A:G 依次为日期、盘点人、产品名称、库存数、盘点数、差异、备注。H:J 供日期、盘点人和重复盘点公式使用。
+ 3. 授权运行 `checkHR27Connection`，将项目部署为 Web 应用，以本人身份执行，访问权限选「仅限我自己」。复制部署的 `/exec` 网址到配置页，下载生成的 `.user.js`。配置页在本机生成文件。
+-4. 在日常盘点浏览器里用油猴或暴力猴安装该文件，登录对应的 Google 账号并刷新 Odoo。第一次启用从此后的 HR27 盘点开始，同一个库存移动编号重复送达也只记一次。
++4. 在日常盘点浏览器里用油猴或暴力猴安装该文件，登录对应的 Google 账号并刷新 Odoo。第一次启用从此后的 HR27 盘点开始，同一个库存移动编号重复送达也只记一次。给另一个正式域名配表时，用它自己的表格和 Web 应用部署网址再生成一份。每个正式站有独立的同步队列。
+ 
+diff --git a/hr27-stocktake/client.user.js.in b/hr27-stocktake/client.user.js.in
+index b58ae73f85b2c3cb71f14e7b9beedb6a2d891960..1d5b35c07f0cbaf0a524489a49a82aeb864c073a 100644
+--- a/hr27-stocktake/client.user.js.in
++++ b/hr27-stocktake/client.user.js.in
+@@ -2,4 +2,4 @@
+ // @name         Playbox Odoo - HR27 盘点实时填表
+-// @namespace    playbox.hr27.stocktake
+-// @version      1.0.1
++// @namespace    __PB_SCRIPT_NAMESPACE__
++// @version      1.0.2
+ // @downloadURL  none
+@@ -7,6 +7,3 @@
+ // @description  HR27 库存调整确认后写入每日盘点。盘点人留给员工填写。
+-// @match        https://playboxelectronics1.odoo.com/odoo*
+-// @match        https://playboxelectronics1.odoo.com/web*
+-// @match        https://pb-11-23.odoo.com/odoo*
+-// @match        https://pb-11-23.odoo.com/web*
++__PB_ODOO_MATCHES__
+ // @match        https://script.google.com/macros/s/__PB_DEPLOYMENT_ID__/exec*
+@@ -30,4 +27,5 @@
+     'use strict';
+-    const SITE = 'playboxelectronics1.odoo.com';
+-    const TEST = 'pb-11-23.odoo.com';
++    const SOURCE_ORIGIN = '__PB_SOURCE_ORIGIN__';
++    const PREVIEW_ORIGIN = '__PB_PREVIEW_ORIGIN__';
++    const SITE = '__PB_SOURCE_HOST__';
+     const DEPLOYMENT = '__PB_DEPLOYMENT_ID__';
+@@ -113,3 +111,5 @@
+     }
+-    if (location.hostname === SITE || location.hostname === TEST) odooTab();
++    if (/^\/(?:odoo|web)(?:\/|$)/.test(location.pathname) &&
++        !/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|image|content|static)(?:\/|$)/.test(location.pathname) &&
++        (location.origin === SOURCE_ORIGIN || location.origin === PREVIEW_ORIGIN)) odooTab();
+ 
+@@ -202,3 +202,3 @@
+     function odooTab() {
+-        const qa = location.hostname === TEST;
++        const qa = location.origin === PREVIEW_ORIGIN;
+         const prefix = qa ? 'qa:' : '';
+@@ -453,3 +453,3 @@
+                         put(prefix+'done:'+id,true);
+-                        if (event) put('qa:lastPreview',{...event,site:TEST});
++                        if (event) put('qa:lastPreview',{...event,site:location.host});
+                     } else if (!get('done:'+id)) {
+diff --git a/hr27-stocktake/configure.html.in b/hr27-stocktake/configure.html.in
+index 6b30a5280e4da4e778eb884618a4d2652172c449..f227cd8fe6a5cec11601d0aa4260c5c55add615b 100644
+--- a/hr27-stocktake/configure.html.in
++++ b/hr27-stocktake/configure.html.in
+@@ -8,3 +8,5 @@ button{margin:.6rem 0;padding:.55rem .85rem;cursor:pointer}output{display:block;
+ </style>
+-<h1>HR27 盘点配置</h1><p>先生成 Google 接收代码。部署接收端后，再生成浏览器脚本。两个网址只在本机处理。</p>
++<h1>HR27 盘点配置</h1><p>每个正式站单独绑定一张表。所有网址都在本机处理。</p>
++<label for="source">写入这张表的 Odoo 正式站网址</label><input id="source" type="url" placeholder="https://erp.example.com/odoo" autocomplete="off">
++<label for="preview">仅预览的 Odoo 测试站网址（选填）</label><input id="preview" type="url" autocomplete="off">
+ <label for="sheet">「每日盘点」工作表网址（含 gid）</label><input id="sheet" type="url" autocomplete="off">
+@@ -17,3 +19,12 @@ const field = id => document.getElementById(id);
+ const templates = JSON.parse(field('templates').textContent);
++function odooSite(id) {
++  const url = new URL(field(id).value.trim());
++  if (url.protocol !== 'https:' || url.username || url.password || url.hostname.includes('*') ||
++      ['script.google.com','docs.google.com'].includes(url.hostname)) throw Error('请粘贴一个具体的 HTTPS Odoo 网站地址。');
++  return url;
++}
+ function sourceFor(kind) {
++  const site = odooSite('source');
++  const preview = field('preview').value.trim() ? odooSite('preview') : null;
++  if (preview?.origin === site.origin) throw Error('正式站与预览站必须使用不同的网址。');
+   const sheet = new URL(field('sheet').value.trim());
+@@ -23,3 +34,4 @@ function sourceFor(kind) {
+     throw Error('请从「每日盘点」标签复制含 gid 的 Google 表格网址。');
+-  let source = templates[kind].replaceAll('__PB_SHEET_ID__',match[1]).replaceAll('__PB_TAB_ID__',tab);
++  let source = templates[kind].replaceAll('__PB_SHEET_ID__',match[1]).replaceAll('__PB_TAB_ID__',tab)
++      .replaceAll('__PB_SOURCE_HOST__',site.host);
+   if (kind === 'client') {
+@@ -28,3 +40,10 @@ function sourceFor(kind) {
+     if (app.origin !== 'https://script.google.com' || !route) throw Error('请填写部署为 Web 应用后得到的 Google /exec 网址。');
+-    source = source.replaceAll('__PB_DEPLOYMENT_ID__',route[1]);
++    // Keep the original site's installation identity and pending receipts on upgrade.
++    const namespace = site.origin === 'https://playboxelectronics1.odoo.com' ? 'playbox.hr27.stocktake'
++        : 'playbox.hr27.stocktake/' + encodeURIComponent(site.host);
++    const hosts = new Set([site.hostname, ...(preview ? [preview.hostname] : [])]);
++    const matches = Array.from(hosts).flatMap(host => ['odoo','web'].map(path => '// @match        https://' + host + '/' + path + '*'));
++    source = source.replaceAll('__PB_DEPLOYMENT_ID__',route[1]).replace('__PB_ODOO_MATCHES__',matches.join('\n'))
++        .replaceAll('__PB_SOURCE_ORIGIN__',site.origin).replaceAll('__PB_PREVIEW_ORIGIN__',preview?.origin || '')
++        .replace('__PB_SCRIPT_NAMESPACE__',namespace);
+   }
+@@ -41,3 +60,3 @@ for (const kind of ['receiver','client']) {
+     } catch (err) {
+-      field('status').textContent=err instanceof TypeError ? '请填写完整的 Google 网址。' : err.message;
++      field('status').textContent=err instanceof TypeError ? '请检查 Odoo、表格和部署网址是否完整。' : err.message;
+     }
+diff --git a/hr27-stocktake/receiver.gs.in b/hr27-stocktake/receiver.gs.in
+index f08d14f25cf6ba6e22d2517c840b896d0c755437..b066867b7c807a9e0f79b328c51d6e8fded5aa3d 100644
+--- a/hr27-stocktake/receiver.gs.in
++++ b/hr27-stocktake/receiver.gs.in
+@@ -21,3 +21,3 @@ function checkHR27Connection() {
+ function validate_(e) {
+-  if (!e || e.site !== 'playboxelectronics1.odoo.com' || !Number.isSafeInteger(e.id) || e.id < 1 ||
++  if (!e || e.site !== '__PB_SOURCE_HOST__' || !Number.isSafeInteger(e.id) || e.id < 1 ||
+       !/^\d{4}-\d{2}-\d{2}$/.test(e.day) || !Number.isFinite(Date.parse(e.day + 'T12:00:00Z')) ||
+diff --git a/playbox-cash-details.user.js b/playbox-cash-details.user.js
+index 11e511f7c44768ae506459bf2397da19ac375870..d8b9caeabb59fb4ab3c89a14b85860df43307cb9 100644
+--- a/playbox-cash-details.user.js
++++ b/playbox-cash-details.user.js
+@@ -3,3 +3,3 @@
+ // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
+-// @version      1.0.18
++// @version      1.0.19
+ // @description  按收银会话查看人工现金存入和支出明细。
+@@ -7,3 +7,4 @@
+ // @run-at       document-start
+-// @match        https://*.odoo.com/pos/ui*
++// @match        https://*/pos/ui*
++// @noframes
+ // @grant        none
+@@ -16,8 +17,32 @@
+ 
+-if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostname)) return;
+-
+-if (!/^\/pos\/ui(?:\/|$)/.test(location.pathname)) return;
++const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
++if (window.top !== window.self || location.protocol !== "https:" || !posPage) return;
++// Backend service endpoints and sign-in pages are outside the Odoo application.
++if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
++
++const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
++const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
++                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
++let attempts = 0;
++function startWhenOdooReady() {
++    const app = pageWindow.odoo;
++    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
++    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
++    const runtimeMatches = typeof app?.define === "function" &&
++        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
++    // Script managers can isolate the page's JavaScript globals. Its native assets
++    // and application shell are also visible from that isolated context.
++    const asset = document.querySelector(assets);
++    if (bodyMatches && (runtimeMatches || asset)) {
++        startPlayboxScript();
++    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
++        setTimeout(startWhenOdooReady, 500);
++    }
++}
++if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
++else startWhenOdooReady();
+ 
++function startPlayboxScript() {
+ if (document.documentElement?.hasAttribute("data-pb-suite-cash")) return;
+-document.documentElement?.setAttribute("data-pb-suite-cash","1.0.18");
++document.documentElement?.setAttribute("data-pb-suite-cash","1.0.19");
+ 
+@@ -660,3 +685,3 @@ if (document.readyState === "loading") document.addEventListener("DOMContentLoad
+ }
+-
++}
+ })();
+diff --git a/playbox-color-manufacturing.user.js b/playbox-color-manufacturing.user.js
+index b37741948bef2290a1f177d858848a37e2bb4861..4665608fc9c855a16ef1d26f438cb7807bce9840 100644
+--- a/playbox-color-manufacturing.user.js
++++ b/playbox-color-manufacturing.user.js
+@@ -3,3 +3,3 @@
+ // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
+-// @version      1.0.18
++// @version      1.0.19
+ // @description  按已完成调拨拆分颜色，核对可用库存与已建制造单。
+@@ -7,4 +7,4 @@
+ // @run-at       document-start
+-// @match        https://*.odoo.com/odoo
+-// @match        https://*.odoo.com/odoo/*
++// @match        https://*/odoo*
++// @noframes
+ // @grant        none
+@@ -17,8 +17,32 @@
+ 
+-if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostname)) return;
+-
+-if (!/^\/odoo(?:\/|$)/.test(location.pathname)) return;
++const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
++if (window.top !== window.self || location.protocol !== "https:" || !/^\/odoo(?:\/|$)/.test(location.pathname)) return;
++// Backend service endpoints and sign-in pages are outside the Odoo application.
++if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
++
++const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
++const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
++                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
++let attempts = 0;
++function startWhenOdooReady() {
++    const app = pageWindow.odoo;
++    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
++    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
++    const runtimeMatches = typeof app?.define === "function" &&
++        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
++    // Script managers can isolate the page's JavaScript globals. Its native assets
++    // and application shell are also visible from that isolated context.
++    const asset = document.querySelector(assets);
++    if (bodyMatches && (runtimeMatches || asset)) {
++        startPlayboxScript();
++    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
++        setTimeout(startWhenOdooReady, 500);
++    }
++}
++if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
++else startWhenOdooReady();
+ 
++function startPlayboxScript() {
+ if (document.documentElement?.hasAttribute("data-pb-suite-color")) return;
+-document.documentElement?.setAttribute("data-pb-suite-color","1.0.18");
++document.documentElement?.setAttribute("data-pb-suite-color","1.0.19");
+ 
+@@ -205,3 +229,2 @@ function pbUpdateTextInPlace(current, translated) {
+     "use strict";
+-    if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostname) || !/^\/odoo(?:\/|$)/.test(location.pathname)) return;
+     if (window.__PB_COLOR_SPLIT_V1__) return;
+@@ -209,3 +232,3 @@ function pbUpdateTextInPlace(current, translated) {
+ 
+-    const VERSION = "1.0.18";
++    const VERSION = "1.0.19";
+     const ORIGIN_PREFIX = "PB-COLOR-SPLIT";
+@@ -903,3 +926,3 @@ function pbUpdateTextInPlace(current, translated) {
+ })();
+-
++}
+ })();
+diff --git a/playbox-discount.user.js b/playbox-discount.user.js
+index 312003360566f0a914cf8482829ae0cc2e1b2589..a74ae11b1b4bfb6d71fe3d872304f426ceb0b317 100644
+--- a/playbox-discount.user.js
++++ b/playbox-discount.user.js
+@@ -3,5 +3,6 @@
+ // @namespace    playbox.internal.pos.discount
+-// @version      0.2.12
++// @version      0.2.13
+ // @description  POS 商品百分比优惠 · 保留原商品行与数量
+-// @match        https://*.odoo.com/pos/*
++// @match        https://*/pos/ui*
++// @noframes
+ // @run-at       document-idle
+@@ -13,5 +14,34 @@
+ 'use strict';
++
++const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
++if (window.top !== window.self || location.protocol !== "https:" || !posPage) return;
++// Backend service endpoints and sign-in pages are outside the Odoo application.
++if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
++
++const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
++const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
++                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
++let attempts = 0;
++function startWhenOdooReady() {
++    const app = pageWindow.odoo;
++    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
++    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
++    const runtimeMatches = typeof app?.define === "function" &&
++        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
++    // Script managers can isolate the page's JavaScript globals. Its native assets
++    // and application shell are also visible from that isolated context.
++    const asset = document.querySelector(assets);
++    if (bodyMatches && (runtimeMatches || asset)) {
++        startPlayboxScript();
++    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
++        setTimeout(startWhenOdooReady, 500);
++    }
++}
++if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
++else startWhenOdooReady();
++
++function startPlayboxScript() {
+ const KIND='discount', GLOBAL='PBDiscount';
+ /* Shared source copied into each independent userscript at build time. */
+-const VERSION = '0.2.12';
++const VERSION = '0.2.13';
+ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+@@ -444,2 +474,3 @@ async function initialize() {
+ boot().catch(console.error);
++}
+ })();
+diff --git a/playbox-fulfillment.user.js b/playbox-fulfillment.user.js
+index 48549f8556da77d954b68e34a9e80ac8f96640f4..488a0b2c6cc31b25fa7880d37a90759084539f90 100644
+--- a/playbox-fulfillment.user.js
++++ b/playbox-fulfillment.user.js
+@@ -3,3 +3,3 @@
+ // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
+-// @version      1.2.18.17
++// @version      1.2.18.18
+ // @description  平板横屏单行整表；付款后补开配货；已出库仅扫码核对，不重复扣库存。保留扫码提速、F3/F4及原配货流程。
+@@ -21,4 +21,28 @@
+ 
+-if (window.top !== window.self || location.protocol !== "https:" ||
+-    !/^\/(?:pos\/ui|odoo|web)(?:\/|$)/.test(location.pathname)) return;
++const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
++if (window.top !== window.self || location.protocol !== "https:" || !(posPage || /^\/(?:odoo|web)(?:\/|$)/.test(location.pathname))) return;
++// Backend service endpoints and sign-in pages are outside the Odoo application.
++if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
++
++const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
++const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
++                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
++let attempts = 0;
++function startWhenOdooReady() {
++    const app = pageWindow.odoo;
++    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
++    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
++    const runtimeMatches = typeof app?.define === "function" &&
++        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
++    // Script managers can isolate the page's JavaScript globals. Its native assets
++    // and application shell are also visible from that isolated context.
++    const asset = document.querySelector(assets);
++    if (bodyMatches && (runtimeMatches || asset)) {
++        startFulfillment();
++    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
++        setTimeout(startWhenOdooReady, 500);
++    }
++}
++if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
++else startWhenOdooReady();
+ 
+@@ -27,4 +51,4 @@ const PBFUL_ENTRY_MARKER = /^\/pos\/ui(?:\/|$)/.test(location.pathname) ? "data-
+ if (document.documentElement?.hasAttribute(PBFUL_ENTRY_MARKER)) return;
+-document.documentElement?.setAttribute(PBFUL_ENTRY_MARKER,"1.2.18.17");
+-document.documentElement?.setAttribute("data-pbful-installation","unified:1.2.18.17");
++document.documentElement?.setAttribute(PBFUL_ENTRY_MARKER,"1.2.18.18");
++document.documentElement?.setAttribute("data-pbful-installation","unified:1.2.18.18");
+ 
+@@ -1261,3 +1285,3 @@ if(document.body)pbEnsureLanguageEntry();else document.addEventListener("DOMCont
+ const PBFUL_MODE = /^\/pos\/ui(?:\/|$)/.test(location.pathname) ? "desktop" : "workspace";
+-const PBFUL_VERSION = "1.2.18.17";
++const PBFUL_VERSION = "1.2.18.18";
+ 
+@@ -2610,3 +2634,2 @@ function legacyReviewReplay(events, snapshot) {
+     function taskTiming(action) {
+-        if (location.hostname !== 'pb-11-23.odoo.com') return;
+         const navigation = performance.getEntriesByType('navigation')[0];
+@@ -13125,22 +13148,2 @@ async function fulfillmentPay() {
+ }
+-
+-    const pageWindow = typeof unsafeWindow === "object" && unsafeWindow ? unsafeWindow : window;
+-    const isPos = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
+-    let readyAttempts = 0;
+-    function startWhenOdooReady() {
+-        const correctPage = document.body?.classList.contains(isPos ? "pos" : "o_web_client");
+-        const odoo = pageWindow.odoo;
+-        const session = odoo?.loader?.modules?.get?.("@web/session")?.session ?? odoo?.__session_info__;
+-        const openedApp = isPos ? Number(odoo?.pos_config_id) > 0 : Boolean(session?.db && session?.uid);
+-        if (correctPage && typeof odoo?.define === "function" && openedApp) {
+-            startFulfillment();
+-        } else if (++readyAttempts < 120) {
+-            setTimeout(startWhenOdooReady, 500);
+-        }
+-    }
+-    if (document.readyState === "loading") {
+-        document.addEventListener("DOMContentLoaded", startWhenOdooReady, { once: true });
+-    } else {
+-        startWhenOdooReady();
+-    }
+ })();
+diff --git a/playbox-order-tools.user.js b/playbox-order-tools.user.js
+index 42a958e068fbb91c09d2441a7f6edf8c9ccb3e52..406830df89ae7208e79e3c80215e7ddf2e694653 100644
+--- a/playbox-order-tools.user.js
++++ b/playbox-order-tools.user.js
+@@ -3,3 +3,3 @@
+ // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
+-// @version      1.0.19
++// @version      1.0.20
+ // @description  支持整单退款、复制已付款订单和恢复未完成的复制操作。
+@@ -7,3 +7,4 @@
+ // @run-at       document-start
+-// @match        https://*.odoo.com/pos/ui*
++// @match        https://*/pos/ui*
++// @noframes
+ // @grant        none
+@@ -16,8 +17,32 @@
+ 
+-if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostname)) return;
+-
+-if (!/^\/pos\/ui(?:\/|$)/.test(location.pathname)) return;
++const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
++if (window.top !== window.self || location.protocol !== "https:" || !posPage) return;
++// Backend service endpoints and sign-in pages are outside the Odoo application.
++if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
++
++const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
++const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
++                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
++let attempts = 0;
++function startWhenOdooReady() {
++    const app = pageWindow.odoo;
++    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
++    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
++    const runtimeMatches = typeof app?.define === "function" &&
++        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
++    // Script managers can isolate the page's JavaScript globals. Its native assets
++    // and application shell are also visible from that isolated context.
++    const asset = document.querySelector(assets);
++    if (bodyMatches && (runtimeMatches || asset)) {
++        startPlayboxScript();
++    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
++        setTimeout(startWhenOdooReady, 500);
++    }
++}
++if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
++else startWhenOdooReady();
+ 
++function startPlayboxScript() {
+ if (document.documentElement?.hasAttribute("data-pb-suite-orders")) return;
+-document.documentElement?.setAttribute("data-pb-suite-orders","1.0.19");
++document.documentElement?.setAttribute("data-pb-suite-orders","1.0.20");
+ 
+@@ -1736,3 +1761,3 @@ if (document.readyState === "loading") document.addEventListener("DOMContentLoad
+ }
+-
++}
+ })();
+diff --git a/playbox-packaging-barcodes.user.js b/playbox-packaging-barcodes.user.js
+index bb2a5a3b64d4fe4c57ffcb7936778bbd30f79624..d67df548a5b9b76bf51033e9f14b54f758b54b65 100644
+--- a/playbox-packaging-barcodes.user.js
++++ b/playbox-packaging-barcodes.user.js
+@@ -3,3 +3,3 @@
+ // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
+-// @version      1.0.22
++// @version      1.0.23
+ // @description  包装条码与单位；修复启动连接与恢复提示重复读取，保留原数量和扫码保护。
+@@ -7,3 +7,4 @@
+ // @run-at       document-start
+-// @match        https://*.odoo.com/pos/ui*
++// @match        https://*/pos/ui*
++// @noframes
+ // @grant        GM_deleteValue
+@@ -22,8 +23,32 @@
+ 
+-if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostname)) return;
+-
+-if (!/^\/pos\/ui(?:\/|$)/.test(location.pathname)) return;
++const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
++if (window.top !== window.self || location.protocol !== "https:" || !posPage) return;
++// Backend service endpoints and sign-in pages are outside the Odoo application.
++if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
++
++const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
++const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
++                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
++let attempts = 0;
++function startWhenOdooReady() {
++    const app = pageWindow.odoo;
++    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
++    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
++    const runtimeMatches = typeof app?.define === "function" &&
++        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
++    // Script managers can isolate the page's JavaScript globals. Its native assets
++    // and application shell are also visible from that isolated context.
++    const asset = document.querySelector(assets);
++    if (bodyMatches && (runtimeMatches || asset)) {
++        startPlayboxScript();
++    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
++        setTimeout(startWhenOdooReady, 500);
++    }
++}
++if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
++else startWhenOdooReady();
+ 
++function startPlayboxScript() {
+ if (document.documentElement?.hasAttribute("data-pb-suite-packaging")) return;
+-document.documentElement?.setAttribute("data-pb-suite-packaging","1.0.22");
++document.documentElement?.setAttribute("data-pb-suite-packaging","1.0.23");
+ 
+@@ -355,3 +380,3 @@ const pbBarcodeCacheBackup = {"mappings": [{"id": "remote:16974368778592", "name
+ 
+-    const SCRIPT_VERSION = "1.0.22";
++    const SCRIPT_VERSION = "1.0.23";
+     const DEBUG_ENABLED = false;
+@@ -4116,5 +4141,4 @@ const window = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis.w
+     'use strict';
+-    if (!/(^|\.)odoo\.com$/i.test(location.hostname) || location.protocol !== "https:") return;
+     if (window.PBCartUnit) return;
+-    const VERSION = "1.0.22";
++    const VERSION = "1.0.23";
+     // Existing Playbox launchers use 2147483000; keep this dialog and its errors above that fixed layer.
+@@ -4774,3 +4798,3 @@ body:has(.pb-cart-unit-overlay) :is(#pos-img-overlay,#pb-cart-image-preview-over
+ })();
+-
++}
+ })();
+diff --git a/playbox-products-cart.user.js b/playbox-products-cart.user.js
+index 25b155c1cec2c0657787ed884c55ba787c070aca..891b89e66c78370858d505a3ec170359c769ccd8 100644
+--- a/playbox-products-cart.user.js
++++ b/playbox-products-cart.user.js
+@@ -3,3 +3,3 @@
+ // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
+-// @version      1.0.18
++// @version      1.0.19
+ // @description  在购物车中分组显示商品、单位和库存。
+@@ -7,3 +7,4 @@
+ // @run-at       document-start
+-// @match        https://*.odoo.com/pos/ui*
++// @match        https://*/pos/ui*
++// @noframes
+ // @grant        none
+@@ -16,8 +17,32 @@
+ 
+-if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostname)) return;
+-
+-if (!/^\/pos\/ui(?:\/|$)/.test(location.pathname)) return;
++const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
++if (window.top !== window.self || location.protocol !== "https:" || !posPage) return;
++// Backend service endpoints and sign-in pages are outside the Odoo application.
++if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
++
++const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
++const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
++                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
++let attempts = 0;
++function startWhenOdooReady() {
++    const app = pageWindow.odoo;
++    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
++    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
++    const runtimeMatches = typeof app?.define === "function" &&
++        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
++    // Script managers can isolate the page's JavaScript globals. Its native assets
++    // and application shell are also visible from that isolated context.
++    const asset = document.querySelector(assets);
++    if (bodyMatches && (runtimeMatches || asset)) {
++        startPlayboxScript();
++    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
++        setTimeout(startWhenOdooReady, 500);
++    }
++}
++if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
++else startWhenOdooReady();
+ 
++function startPlayboxScript() {
+ if (document.documentElement?.hasAttribute("data-pb-suite-cart")) return;
+-document.documentElement?.setAttribute("data-pb-suite-cart","1.0.18");
++document.documentElement?.setAttribute("data-pb-suite-cart","1.0.19");
+ 
+@@ -3184,3 +3209,3 @@ if (document.readyState === "loading") document.addEventListener("DOMContentLoad
+ }
+-
++}
+ })();
+diff --git a/playbox-receipt-printing.user.js b/playbox-receipt-printing.user.js
+index dcd8e700b634a11a42f01f041d3e17fe3c339b42..a675ee10592e5a364177b0210394649d2ec7614a 100644
+--- a/playbox-receipt-printing.user.js
++++ b/playbox-receipt-printing.user.js
+@@ -3,3 +3,3 @@
+ // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
+-// @version      1.0.19
++// @version      1.0.20
+ // @description  调整 POS 小票排版，支持确认单和收款小票打印。
+@@ -7,3 +7,4 @@
+ // @run-at       document-start
+-// @match        https://*.odoo.com/pos/ui*
++// @match        https://*/pos/ui*
++// @noframes
+ // @grant        GM_deleteValue
+@@ -21,8 +22,32 @@
+ 
+-if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostname)) return;
+-
+-if (!/^\/pos\/ui(?:\/|$)/.test(location.pathname)) return;
++const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
++if (window.top !== window.self || location.protocol !== "https:" || !posPage) return;
++// Backend service endpoints and sign-in pages are outside the Odoo application.
++if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
++
++const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
++const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
++                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
++let attempts = 0;
++function startWhenOdooReady() {
++    const app = pageWindow.odoo;
++    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
++    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
++    const runtimeMatches = typeof app?.define === "function" &&
++        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
++    // Script managers can isolate the page's JavaScript globals. Its native assets
++    // and application shell are also visible from that isolated context.
++    const asset = document.querySelector(assets);
++    if (bodyMatches && (runtimeMatches || asset)) {
++        startPlayboxScript();
++    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
++        setTimeout(startWhenOdooReady, 500);
++    }
++}
++if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
++else startWhenOdooReady();
+ 
++function startPlayboxScript() {
+ if (document.documentElement?.hasAttribute("data-pb-suite-receipt")) return;
+-document.documentElement?.setAttribute("data-pb-suite-receipt","1.0.19");
++document.documentElement?.setAttribute("data-pb-suite-receipt","1.0.20");
+ 
+@@ -1322,3 +1347,3 @@ if (document.readyState === "loading") document.addEventListener("DOMContentLoad
+ }
+-
++}
+ })();
+diff --git a/playbox-replenishment.user.js b/playbox-replenishment.user.js
+index 21a8e382cd238532ba31550f1e42a7562a40f2f3..b0500d96bb46cd5539e5169c7571e7e9aa223f2e 100644
+--- a/playbox-replenishment.user.js
++++ b/playbox-replenishment.user.js
+@@ -3,5 +3,8 @@
+ // @namespace    playbox.odoo.replenishment
+-// @version      0.1.29
++// @version      0.1.30
+ // @description  选中商品低库存提醒、门店和货源设置、共享门槛与本机显示开关；不创建调拨采购。
+-// @match        https://*.odoo.com/*
++// @match        https://*/pos/ui*
++// @match        https://*/odoo*
++// @match        https://*/web*
++// @noframes
+ // @run-at       document-idle
+@@ -15,2 +18,31 @@
+ 'use strict';
++
++const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
++if (window.top !== window.self || location.protocol !== "https:" || !(posPage || /^\/(?:odoo|web)(?:\/|$)/.test(location.pathname))) return;
++// Backend service endpoints and sign-in pages are outside the Odoo application.
++if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
++
++const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
++const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
++                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
++let attempts = 0;
++function startWhenOdooReady() {
++    const app = pageWindow.odoo;
++    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
++    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
++    const runtimeMatches = typeof app?.define === "function" &&
++        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
++    // Script managers can isolate the page's JavaScript globals. Its native assets
++    // and application shell are also visible from that isolated context.
++    const asset = document.querySelector(assets);
++    if (bodyMatches && (runtimeMatches || asset)) {
++        startPlayboxScript();
++    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
++        setTimeout(startWhenOdooReady, 500);
++    }
++}
++if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
++else startWhenOdooReady();
++
++function startPlayboxScript() {
+ const Core=(()=>{const module={exports:{}};
+@@ -866,3 +898,3 @@ function mountWindowSize(panel, header) {
+ 
+-    const VERSION='0.1.29',PAGE=typeof unsafeWindow==='undefined'?window:unsafeWindow;
++    const VERSION='0.1.30',PAGE=typeof unsafeWindow==='undefined'?window:unsafeWindow;
+     if(PAGE.PBReplenishment)return;
+@@ -1679,2 +1711,3 @@ function mountWindowSize(panel, header) {
+ updateBadge();
++}
+ })();
+diff --git a/playbox-stock-history.user.js b/playbox-stock-history.user.js
+index bbed95a64e1f7cbc47def93eb2a67545032fbf58..7cf7334d201eff55eadaeec2c8d6be27fb04cf86 100644
+--- a/playbox-stock-history.user.js
++++ b/playbox-stock-history.user.js
+@@ -3,3 +3,3 @@
+ // @namespace    playbox.stock.history
+-// @version      1.0.28
++// @version      1.0.29
+ // @description  修复滚动时数字透过表头；历史列采用原生表格单元格与间距，保留原版数字字体配色。
+@@ -7,4 +7,4 @@
+ // @license      MIT
+-// @match        https://*.odoo.com/odoo*
+-// @match        https://*.odoo.com/web*
++// @match        https://*/odoo*
++// @match        https://*/web*
+ // @run-at       document-idle
+@@ -19,5 +19,33 @@
+     'use strict';
+-    if(window.top!==window.self||location.protocol!=='https:'||!location.hostname.endsWith('.odoo.com')||!/^\/(odoo|web)(?:\/|$)/.test(location.pathname))return;
++
++const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
++if (window.top !== window.self || location.protocol !== "https:" || !/^\/(?:odoo|web)(?:\/|$)/.test(location.pathname)) return;
++// Backend service endpoints and sign-in pages are outside the Odoo application.
++if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
++
++const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
++const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
++                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
++let attempts = 0;
++function startWhenOdooReady() {
++    const app = pageWindow.odoo;
++    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
++    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
++    const runtimeMatches = typeof app?.define === "function" &&
++        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
++    // Script managers can isolate the page's JavaScript globals. Its native assets
++    // and application shell are also visible from that isolated context.
++    const asset = document.querySelector(assets);
++    if (bodyMatches && (runtimeMatches || asset)) {
++        startPlayboxScript();
++    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
++        setTimeout(startWhenOdooReady, 500);
++    }
++}
++if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
++else startWhenOdooReady();
++
++function startPlayboxScript() {
+     if(document.documentElement.hasAttribute('pb-addon-history-instance'))return;
+-    document.documentElement.setAttribute('pb-addon-history-instance','1.0.28');
++    document.documentElement.setAttribute('pb-addon-history-instance','1.0.29');
+     const PBAddonCore119 = (function(){const module={exports:{}};
+@@ -253,3 +281,3 @@ return module.exports;})();
+ const Core = PBAddonCore119;
+-const VERSION = '1.0.28';
++const VERSION = '1.0.29';
+ const mod = name => window.odoo?.loader?.modules?.get(name);
+@@ -941,3 +969,3 @@ function addCompactStyle(){
+ }
+-
++}
+ })();
+diff --git a/playbox-transfer.user.js b/playbox-transfer.user.js
+index f5583c162e49150f42e10066956d8ec5de437816..9b411423623d94baf5bc9538e1d5fcdd53830874 100644
+--- a/playbox-transfer.user.js
++++ b/playbox-transfer.user.js
+@@ -3,8 +3,7 @@
+ // @namespace    playbox.internal.pos.transfer
+-// @version      0.2.17
+-// @description  POS 快捷调货 · Odoo Online 通用版
+-// @match        https://*.odoo.com/pos/*
+-// @match        https://*.odoo.com/odoo
+-// @match        https://*.odoo.com/odoo/*
+-// @match        https://*.odoo.com/web
++// @version      0.2.18
++// @description  POS 快捷调货 · Odoo 域名通用版
++// @match        https://*/pos/ui*
++// @match        https://*/odoo*
++// @match        https://*/web*
+ // @noframes
+@@ -17,5 +16,34 @@
+ 'use strict';
++
++const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
++if (window.top !== window.self || location.protocol !== "https:" || !(posPage || /^\/(?:odoo|web)(?:\/|$)/.test(location.pathname))) return;
++// Backend service endpoints and sign-in pages are outside the Odoo application.
++if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
++
++const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
++const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
++                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
++let attempts = 0;
++function startWhenOdooReady() {
++    const app = pageWindow.odoo;
++    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
++    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
++    const runtimeMatches = typeof app?.define === "function" &&
++        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
++    // Script managers can isolate the page's JavaScript globals. Its native assets
++    // and application shell are also visible from that isolated context.
++    const asset = document.querySelector(assets);
++    if (bodyMatches && (runtimeMatches || asset)) {
++        startPlayboxScript();
++    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
++        setTimeout(startWhenOdooReady, 500);
++    }
++}
++if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
++else startWhenOdooReady();
++
++function startPlayboxScript() {
+ const KIND='transfer', GLOBAL='PBQuickTransfer';
+ /* Shared source copied into each independent userscript at build time. */
+-const VERSION = '0.2.17';
++const VERSION = '0.2.18';
+ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+@@ -902,2 +930,3 @@ async function initialize() {
+ boot().catch(error=>{console.error(error);notice(error.message);});
++}
+ })();
+diff --git a/playbox-ui-shortcuts.user.js b/playbox-ui-shortcuts.user.js
+index 06d1ad7cf98e33e5deb3207bb19ea1ea2ff5cb8e..325ae1792ca6224a1e8f3360d0610fda01c7b745 100644
+--- a/playbox-ui-shortcuts.user.js
++++ b/playbox-ui-shortcuts.user.js
+@@ -3,3 +3,3 @@
+ // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
+-// @version      1.0.22
++// @version      1.0.23
+ // @description  POS 键盘快捷操作和购物车件数显示。左右切换已有订单，上下选择数量和价格，支持中文和西语。
+@@ -7,3 +7,4 @@
+ // @run-at       document-start
+-// @match        https://*.odoo.com/pos/ui*
++// @match        https://*/pos/ui*
++// @noframes
+ // @grant        GM_deleteValue
+@@ -20,8 +21,36 @@
+ 
+-if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostname)) return;
++const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
++if (window.top !== window.self || location.protocol !== "https:" || !posPage) return;
++// Backend service endpoints and sign-in pages are outside the Odoo application.
++if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
++let handleCheckoutKey;
++for (const type of ["keydown", "keypress", "keyup"]) {
++    window.addEventListener(type, event => handleCheckoutKey?.(event), true);
++}
+ 
+-if (!/^\/pos\/ui(?:\/|$)/.test(location.pathname)) return;
++const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
++const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
++                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
++let attempts = 0;
++function startWhenOdooReady() {
++    const app = pageWindow.odoo;
++    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
++    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
++    const runtimeMatches = typeof app?.define === "function" &&
++        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
++    // Script managers can isolate the page's JavaScript globals. Its native assets
++    // and application shell are also visible from that isolated context.
++    const asset = document.querySelector(assets);
++    if (bodyMatches && (runtimeMatches || asset)) {
++        startPlayboxScript();
++    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
++        setTimeout(startWhenOdooReady, 500);
++    }
++}
++if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
++else startWhenOdooReady();
+ 
++function startPlayboxScript() {
+ if (document.documentElement?.hasAttribute("data-pb-suite-ui")) return;
+-document.documentElement?.setAttribute("data-pb-suite-ui","1.0.22");
++document.documentElement?.setAttribute("data-pb-suite-ui","1.0.23");
+ 
+@@ -340,6 +369,2 @@ const PBPrefs = (()=>{try{return createSuitePreferences(
+ 
+-let handleCheckoutKey;
+-for (const type of ["keydown", "keypress", "keyup"]) {
+-    window.addEventListener(type, event => handleCheckoutKey?.(event), true);
+-}
+ {
+@@ -1062,3 +1087,3 @@ if (document.readyState === "loading") document.addEventListener("DOMContentLoad
+ }
+-
++}
+ })();
+diff --git a/playbox-warehouse-routes.user.js b/playbox-warehouse-routes.user.js
+index 52ad170e97aede7680ede4befbab90dc65458186..b2d99a66b54103b93d43a508dca578b2de85bdcb 100644
+--- a/playbox-warehouse-routes.user.js
++++ b/playbox-warehouse-routes.user.js
+@@ -3,7 +3,7 @@
+ // @namespace    playbox.internal.transfer
+-// @version      1.0.24
++// @version      1.0.25
+ // @description  恢复原版路线界面与尺寸，保留新版路线保护和收藏逻辑。
+ // @author       Playbox
+-// @match        https://*.odoo.com/odoo*
+-// @match        https://*.odoo.com/web*
++// @match        https://*/odoo*
++// @match        https://*/web*
+ // @run-at       document-idle
+@@ -18,5 +18,33 @@
+     'use strict';
+-    if(window.top!==window.self||location.protocol!=='https:'||!location.hostname.endsWith('.odoo.com')||!/^\/(odoo|web)(?:\/|$)/.test(location.pathname))return;
++
++const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
++if (window.top !== window.self || location.protocol !== "https:" || !/^\/(?:odoo|web)(?:\/|$)/.test(location.pathname)) return;
++// Backend service endpoints and sign-in pages are outside the Odoo application.
++if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
++
++const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
++const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
++                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
++let attempts = 0;
++function startWhenOdooReady() {
++    const app = pageWindow.odoo;
++    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
++    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
++    const runtimeMatches = typeof app?.define === "function" &&
++        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
++    // Script managers can isolate the page's JavaScript globals. Its native assets
++    // and application shell are also visible from that isolated context.
++    const asset = document.querySelector(assets);
++    if (bodyMatches && (runtimeMatches || asset)) {
++        startPlayboxScript();
++    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
++        setTimeout(startWhenOdooReady, 500);
++    }
++}
++if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
++else startWhenOdooReady();
++
++function startPlayboxScript() {
+     if(document.documentElement.hasAttribute('pb-addon-routes-instance'))return;
+-    document.documentElement.setAttribute('pb-addon-routes-instance','1.0.24');
++    document.documentElement.setAttribute('pb-addon-routes-instance','1.0.25');
+     const PBAddonCore119 = (function(){const module={exports:{}};
+@@ -252,3 +280,3 @@ return module.exports;})();
+ const Core = PBAddonCore119;
+-const VERSION = '1.0.24';
++const VERSION = '1.0.25';
+ const mod = name => window.odoo?.loader?.modules?.get(name);
+@@ -548,3 +576,3 @@ language.subscribe(()=>{if(!state)return;state.panel.setAttribute('aria-label',t
+ const timer=setInterval(tick,700);window.addEventListener('pagehide',()=>{clearInterval(timer);leave();language.dispose();document.removeEventListener('click',protectCommit,true);document.removeEventListener('keydown',protectCommit,true);},{once:true});tick();
+-
++}
+ })();

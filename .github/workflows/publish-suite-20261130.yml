@@ -1,0 +1,68 @@
+name: Publish Playbox suite 2026-11-30
+on:
+  push:
+    branches: [publish/suite-2026-11-30]
+    paths: [.github/workflows/publish-suite-20261130.yml]
+permissions:
+  contents: write
+concurrency: publish-playbox-suite-20261130
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TARGET: dd8d10f087e232c5728acab84a3b7927dee1dfc2
+      TAG: suite-2026.11.30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dd8d10f087e232c5728acab84a3b7927dee1dfc2
+          persist-credentials: false
+      - name: Verify release scripts and build the three download bundles
+        shell: python
+        run: |
+          import os, re, subprocess
+          from pathlib import Path
+          from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+          assert subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip() == os.environ["TARGET"]
+          scripts = sorted(p.name for p in Path(".").glob("playbox-*.user.js"))
+          assert len(scripts) == 13
+          for name in scripts:
+              subprocess.run(["node","--check",name],check=True)
+              header = Path(name).read_text().split("// ==/UserScript==",1)[0]
+              urls = re.findall(r"^// @(?:downloadURL|updateURL)\s+(\S+)",header,re.M)
+              assert urls == [f"https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/{name}"] * 2, name
+          bundles = {
+              "Playbox-All-Userscripts.zip": scripts,
+              "Playbox-Inventory-Tools.zip": [f"playbox-{s}.user.js" for s in ("fulfillment","replenishment","transfer")],
+              "Playbox-POS-Tools.zip": [f"playbox-{s}.user.js" for s in ("discount","transfer")],
+          }
+          for archive, names in bundles.items():
+              with ZipFile(archive,"w") as z:
+                  for name in names:
+                      z.writestr(ZipInfo(name,(2026,11,30,0,0,0)), Path(name).read_bytes(), compress_type=ZIP_DEFLATED, compresslevel=9)
+              with ZipFile(archive) as z:
+                  assert z.namelist() == names and z.testzip() is None
+                  assert all(z.read(n) == Path(n).read_bytes() for n in names)
+      - name: Publish the verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          [下载 13 份脚本整合包](https://github.com/Leslia98/Playbox-POS-Tools/releases/download/suite-2026.11.30/Playbox-All-Userscripts.zip) · [安装界面与快捷操作 1.0.21](https://github.com/Leslia98/Playbox-POS-Tools/releases/download/suite-2026.11.30/playbox-ui-shortcuts.user.js)
+
+          - POS 付款后连续按回车时会保护下一张购物车。窄屏付款页的回车绑定到可见的「验证」按钮。
+          - 小盒码支持从备用条码找到对应变体。购物车件数随商品变化更新，小票打印使用当前要打印的订单。
+          - 历史库存数量移至列表最右侧，仓库路线在只核对部分明细时会给出提示。
+          - 同批更新配货、补货、调货、优惠、拆色、现金明细和订单工具。正式脚本可从 main 检查后续更新。
+
+          完整包也可在暴力猴或 Tampermonkey 中导入。需要单个脚本时，可在附件中按名称下载。
+          NOTES
+          if existing=$(gh release view "$TAG" --json isDraft,targetCommitish 2>/dev/null); then
+            test "$(jq -r .targetCommitish <<< "$existing")" = "$TARGET"
+            if test "$(jq -r .isDraft <<< "$existing")" = false; then exit 0; fi
+          else
+            gh release create "$TAG" --draft --target "$TARGET" --title 'Playbox POS 全套脚本 · 2026-11-30' --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          gh release upload "$TAG" --clobber playbox-*.user.js Playbox-*.zip usage-0.2.2.txt
+          test "$(gh release view "$TAG" --json assets --jq '.assets | length')" -eq 17
+          gh release edit "$TAG" --draft=false --latest

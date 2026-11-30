@@ -19,7 +19,7 @@ function checkHR27Connection() {
 }
 
 function validate_(e) {
-  if (!e || e.site !== 'playboxelectronics1.odoo.com' || !Number.isSafeInteger(e.id) || e.id < 1 ||
+  if (!e || e.site !== '__PB_SOURCE_HOST__' || !Number.isSafeInteger(e.id) || e.id < 1 ||
       !/^\d{4}-\d{2}-\d{2}$/.test(e.day) || !Number.isFinite(Date.parse(e.day + 'T12:00:00Z')) ||
       new Date(e.day + 'T12:00:00Z').toISOString().slice(0, 10) !== e.day ||
       typeof e.sku !== 'string' || !e.sku.trim() || e.sku.length > 200 ||

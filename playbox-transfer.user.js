@@ -1,12 +1,11 @@
 // ==UserScript==
 // @name         Playbox Odoo - 快捷调货
 // @namespace    playbox.internal.pos.transfer
-// @version      0.2.17
-// @description  POS 快捷调货 · Odoo Online 通用版
-// @match        https://*.odoo.com/pos/*
-// @match        https://*.odoo.com/odoo
-// @match        https://*.odoo.com/odoo/*
-// @match        https://*.odoo.com/web
+// @version      0.2.18
+// @description  POS 快捷调货 · Odoo 域名通用版
+// @match        https://*/pos/ui*
+// @match        https://*/odoo*
+// @match        https://*/web*
 // @noframes
 // @run-at       document-idle
 // @grant        none
@@ -15,9 +14,38 @@
 // ==/UserScript==
 (() => {
 'use strict';
+
+const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
+if (window.top !== window.self || location.protocol !== "https:" || !(posPage || /^\/(?:odoo|web)(?:\/|$)/.test(location.pathname))) return;
+// Backend service endpoints and sign-in pages are outside the Odoo application.
+if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
+
+const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
+const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
+                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
+let attempts = 0;
+function startWhenOdooReady() {
+    const app = pageWindow.odoo;
+    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
+    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
+    const runtimeMatches = typeof app?.define === "function" &&
+        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
+    // Script managers can isolate the page's JavaScript globals. Its native assets
+    // and application shell are also visible from that isolated context.
+    const asset = document.querySelector(assets);
+    if (bodyMatches && (runtimeMatches || asset)) {
+        startPlayboxScript();
+    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
+        setTimeout(startWhenOdooReady, 500);
+    }
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
+else startWhenOdooReady();
+
+function startPlayboxScript() {
 const KIND='transfer', GLOBAL='PBQuickTransfer';
 /* Shared source copied into each independent userscript at build time. */
-const VERSION = '0.2.17';
+const VERSION = '0.2.18';
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const idOf = value => Array.isArray(value) ? value[0] : value?.id || value || false;
 const round = (n, step = .01) => Math.round((n + Number.EPSILON) / step) * step;
@@ -900,4 +928,5 @@ async function initialize() {
 }
 
 boot().catch(error=>{console.error(error);notice(error.message);});
+}
 })();

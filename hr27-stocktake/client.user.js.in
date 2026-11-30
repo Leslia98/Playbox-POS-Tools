@@ -1,14 +1,11 @@
 // ==UserScript==
 // @name         Playbox Odoo - HR27 盘点实时填表
-// @namespace    playbox.hr27.stocktake
-// @version      1.0.1
+// @namespace    __PB_SCRIPT_NAMESPACE__
+// @version      1.0.2
 // @downloadURL  none
 // @updateURL    none
 // @description  HR27 库存调整确认后写入每日盘点。盘点人留给员工填写。
-// @match        https://playboxelectronics1.odoo.com/odoo*
-// @match        https://playboxelectronics1.odoo.com/web*
-// @match        https://pb-11-23.odoo.com/odoo*
-// @match        https://pb-11-23.odoo.com/web*
+__PB_ODOO_MATCHES__
 // @match        https://script.google.com/macros/s/__PB_DEPLOYMENT_ID__/exec*
 // @match        https://script.google.com/macros/u/*/s/__PB_DEPLOYMENT_ID__/exec*
 // @grant        GM_getValue
@@ -28,8 +25,9 @@
 
 (function () {
     'use strict';
-    const SITE = 'playboxelectronics1.odoo.com';
-    const TEST = 'pb-11-23.odoo.com';
+    const SOURCE_ORIGIN = '__PB_SOURCE_ORIGIN__';
+    const PREVIEW_ORIGIN = '__PB_PREVIEW_ORIGIN__';
+    const SITE = '__PB_SOURCE_HOST__';
     const DEPLOYMENT = '__PB_DEPLOYMENT_ID__';
     const RECEIVER = 'https://script.google.com/macros/s/' + DEPLOYMENT + '/exec';
     const SHEET = '__PB_SHEET_ID__';
@@ -111,7 +109,9 @@
         if (location.pathname.split('/').slice(-2).join('/') === DEPLOYMENT + '/exec') googleTab();
         return;
     }
-    if (location.hostname === SITE || location.hostname === TEST) odooTab();
+    if (/^\/(?:odoo|web)(?:\/|$)/.test(location.pathname) &&
+        !/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|image|content|static)(?:\/|$)/.test(location.pathname) &&
+        (location.origin === SOURCE_ORIGIN || location.origin === PREVIEW_ORIGIN)) odooTab();
 
     function confirmRow(event, row, via) {
         if (!get('done:' + event.id)) {
@@ -200,7 +200,7 @@
     }
 
     function odooTab() {
-        const qa = location.hostname === TEST;
+        const qa = location.origin === PREVIEW_ORIGIN;
         const prefix = qa ? 'qa:' : '';
         const firstVisit = Date.now();
         let session, warehouse, domain, bus, running = false, requested = false, timeout, dueAt = Infinity;
@@ -451,7 +451,7 @@
                     const event=await build(item.row);
                     if (!event || qa) {
                         put(prefix+'done:'+id,true);
-                        if (event) put('qa:lastPreview',{...event,site:TEST});
+                        if (event) put('qa:lastPreview',{...event,site:location.host});
                     } else if (!get('done:'+id)) {
                         put('send:'+id,{event});
                         void kickDelivery();

@@ -6,7 +6,9 @@ body{font:16px/1.6 system-ui,sans-serif;max-width:42rem;margin:3rem auto;padding
 h1{font-size:1.55rem}label{display:block;margin:1.25rem 0 .35rem}input{width:100%;box-sizing:border-box;padding:.65rem}
 button{margin:.6rem 0;padding:.55rem .85rem;cursor:pointer}output{display:block;margin:1rem 0}
 </style>
-<h1>HR27 盘点配置</h1><p>先生成 Google 接收代码。部署接收端后，再生成浏览器脚本。两个网址只在本机处理。</p>
+<h1>HR27 盘点配置</h1><p>每个正式站单独绑定一张表。所有网址都在本机处理。</p>
+<label for="source">写入这张表的 Odoo 正式站网址</label><input id="source" type="url" placeholder="https://erp.example.com/odoo" autocomplete="off">
+<label for="preview">仅预览的 Odoo 测试站网址（选填）</label><input id="preview" type="url" autocomplete="off">
 <label for="sheet">「每日盘点」工作表网址（含 gid）</label><input id="sheet" type="url" autocomplete="off">
 <button id="receiver">下载 Google 接收代码</button>
 <label for="deployment">Google Web 应用部署网址（以 /exec 结尾）</label><input id="deployment" type="url" autocomplete="off">
@@ -15,18 +17,35 @@ button{margin:.6rem 0;padding:.55rem .85rem;cursor:pointer}output{display:block;
 <script>
 const field = id => document.getElementById(id);
 const templates = JSON.parse(field('templates').textContent);
+function odooSite(id) {
+  const url = new URL(field(id).value.trim());
+  if (url.protocol !== 'https:' || url.username || url.password || url.hostname.includes('*') ||
+      ['script.google.com','docs.google.com'].includes(url.hostname)) throw Error('请粘贴一个具体的 HTTPS Odoo 网站地址。');
+  return url;
+}
 function sourceFor(kind) {
+  const site = odooSite('source');
+  const preview = field('preview').value.trim() ? odooSite('preview') : null;
+  if (preview?.origin === site.origin) throw Error('正式站与预览站必须使用不同的网址。');
   const sheet = new URL(field('sheet').value.trim());
   const match = sheet.pathname.match(/^\/spreadsheets\/(?:u\/\d+\/)?d\/([\w-]+)(?:\/|$)/);
   const tab = new URLSearchParams(sheet.hash.slice(1)).get('gid') ?? sheet.searchParams.get('gid');
   if (sheet.origin !== 'https://docs.google.com' || !match || !/^(0|[1-9]\d*)$/.test(tab ?? '') || !Number.isSafeInteger(Number(tab)))
     throw Error('请从「每日盘点」标签复制含 gid 的 Google 表格网址。');
-  let source = templates[kind].replaceAll('__PB_SHEET_ID__',match[1]).replaceAll('__PB_TAB_ID__',tab);
+  let source = templates[kind].replaceAll('__PB_SHEET_ID__',match[1]).replaceAll('__PB_TAB_ID__',tab)
+      .replaceAll('__PB_SOURCE_HOST__',site.host);
   if (kind === 'client') {
     const app = new URL(field('deployment').value.trim());
     const route = app.pathname.match(/^\/macros\/(?:u\/\d+\/)?s\/([\w-]+)\/exec\/?$/);
     if (app.origin !== 'https://script.google.com' || !route) throw Error('请填写部署为 Web 应用后得到的 Google /exec 网址。');
-    source = source.replaceAll('__PB_DEPLOYMENT_ID__',route[1]);
+    // Keep the original site's installation identity and pending receipts on upgrade.
+    const namespace = site.origin === 'https://playboxelectronics1.odoo.com' ? 'playbox.hr27.stocktake'
+        : 'playbox.hr27.stocktake/' + encodeURIComponent(site.host);
+    const hosts = new Set([site.hostname, ...(preview ? [preview.hostname] : [])]);
+    const matches = Array.from(hosts).flatMap(host => ['odoo','web'].map(path => '// @match        https://' + host + '/' + path + '*'));
+    source = source.replaceAll('__PB_DEPLOYMENT_ID__',route[1]).replace('__PB_ODOO_MATCHES__',matches.join('\n'))
+        .replaceAll('__PB_SOURCE_ORIGIN__',site.origin).replaceAll('__PB_PREVIEW_ORIGIN__',preview?.origin || '')
+        .replace('__PB_SCRIPT_NAMESPACE__',namespace);
   }
   return source;
 }
@@ -39,7 +58,7 @@ for (const kind of ['receiver','client']) {
       link.click(); setTimeout(()=>URL.revokeObjectURL(url),5000);
       field('status').textContent='已生成 '+link.download;
     } catch (err) {
-      field('status').textContent=err instanceof TypeError ? '请填写完整的 Google 网址。' : err.message;
+      field('status').textContent=err instanceof TypeError ? '请检查 Odoo、表格和部署网址是否完整。' : err.message;
     }
   });
 }

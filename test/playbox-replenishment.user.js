@@ -1,18 +1,50 @@
 // ==UserScript==
 // @name         Playbox Odoo - 补货提醒
 // @namespace    playbox.odoo.replenishment
-// @version      0.1.29
+// @version      0.1.30
 // @description  选中商品低库存提醒、门店和货源设置、共享门槛与本机显示开关；不创建调拨采购。
-// @match        https://pb-11-23.odoo.com/*
+// @match        https://*/pos/ui*
+// @match        https://*/odoo*
+// @match        https://*/web*
+// @noframes
 // @run-at       document-idle
 // @grant        unsafeWindow
 // @grant        GM_registerMenuCommand
-// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/develop/test/playbox-replenishment.user.js
-// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/develop/test/playbox-replenishment.user.js
+// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-replenishment.user.js
+// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-replenishment.user.js
 // ==/UserScript==
 
 (function(){
 'use strict';
+
+const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
+if (window.top !== window.self || location.protocol !== "https:" || !(posPage || /^\/(?:odoo|web)(?:\/|$)/.test(location.pathname))) return;
+// Backend service endpoints and sign-in pages are outside the Odoo application.
+if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
+
+const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
+const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
+                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
+let attempts = 0;
+function startWhenOdooReady() {
+    const app = pageWindow.odoo;
+    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
+    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
+    const runtimeMatches = typeof app?.define === "function" &&
+        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
+    // Script managers can isolate the page's JavaScript globals. Its native assets
+    // and application shell are also visible from that isolated context.
+    const asset = document.querySelector(assets);
+    if (bodyMatches && (runtimeMatches || asset)) {
+        startPlayboxScript();
+    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
+        setTimeout(startWhenOdooReady, 500);
+    }
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
+else startWhenOdooReady();
+
+function startPlayboxScript() {
 const Core=(()=>{const module={exports:{}};
 (function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory();else root.PBReplenishmentCore=factory();})(typeof globalThis==='object'?globalThis:this,function(){
     'use strict';
@@ -864,7 +896,7 @@ function mountWindowSize(panel, header) {
         return controls;
     }
 
-    const VERSION='0.1.29',PAGE=typeof unsafeWindow==='undefined'?window:unsafeWindow;
+    const VERSION='0.1.30',PAGE=typeof unsafeWindow==='undefined'?window:unsafeWindow;
     if(PAGE.PBReplenishment)return;
     const prefKey='pb-replenishment:display:v1',languageKey='pb-suite:language:v1';
     const targetKey='pb-replenishment:target:v1';let targetPrefs={},scopeEpoch=0,warehouseEditor=null;
@@ -1677,4 +1709,5 @@ function mountWindowSize(panel, header) {
     const draftPageHide=()=>flushLocalDraft();window.addEventListener('pagehide',draftPageHide);
 
 updateBadge();
+}
 })();

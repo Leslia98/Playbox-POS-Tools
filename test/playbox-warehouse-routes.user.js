@@ -1,24 +1,52 @@
 // ==UserScript==
 // @name         Playbox Odoo - 仓库路线与收藏
 // @namespace    playbox.internal.transfer
-// @version      1.0.24
+// @version      1.0.25
 // @description  恢复原版路线界面与尺寸，保留新版路线保护和收藏逻辑。
 // @author       Playbox
-// @match        https://pb-11-23.odoo.com/odoo*
-// @match        https://pb-11-23.odoo.com/web*
+// @match        https://*/odoo*
+// @match        https://*/web*
 // @run-at       document-idle
 // @grant        none
 // @noframes
-// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/develop/test/playbox-warehouse-routes.user.js
-// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/develop/test/playbox-warehouse-routes.user.js
+// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-warehouse-routes.user.js
+// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-warehouse-routes.user.js
 // ==/UserScript==
 // Source: user-supplied Playbox 仓库路线：收藏与快捷设置 1.0.1; original retained in checkpoint-1/old-two.
 
 (function(){
     'use strict';
-    if(window.top!==window.self||location.protocol!=='https:'||!location.hostname.endsWith('.odoo.com')||!/^\/(odoo|web)(?:\/|$)/.test(location.pathname))return;
+
+const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
+if (window.top !== window.self || location.protocol !== "https:" || !/^\/(?:odoo|web)(?:\/|$)/.test(location.pathname)) return;
+// Backend service endpoints and sign-in pages are outside the Odoo application.
+if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
+
+const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
+const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
+                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
+let attempts = 0;
+function startWhenOdooReady() {
+    const app = pageWindow.odoo;
+    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
+    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
+    const runtimeMatches = typeof app?.define === "function" &&
+        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
+    // Script managers can isolate the page's JavaScript globals. Its native assets
+    // and application shell are also visible from that isolated context.
+    const asset = document.querySelector(assets);
+    if (bodyMatches && (runtimeMatches || asset)) {
+        startPlayboxScript();
+    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
+        setTimeout(startWhenOdooReady, 500);
+    }
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
+else startWhenOdooReady();
+
+function startPlayboxScript() {
     if(document.documentElement.hasAttribute('pb-addon-routes-instance'))return;
-    document.documentElement.setAttribute('pb-addon-routes-instance','1.0.24');
+    document.documentElement.setAttribute('pb-addon-routes-instance','1.0.25');
     const PBAddonCore119 = (function(){const module={exports:{}};
 /* New modules only. No writes to any of the nine 1.0.17 modules. */
 (function (root, factory) {
@@ -250,7 +278,7 @@ return module.exports;})();
 return module.exports;})();
 /* The builder embeds this inside each new module, after core.cjs and the unchanged language helper. */
 const Core = PBAddonCore119;
-const VERSION = '1.0.24';
+const VERSION = '1.0.25';
 const mod = name => window.odoo?.loader?.modules?.get(name);
 const services = () => window.odoo?.__WOWL_DEBUG__?.root?.env?.services;
 const plain = x => JSON.parse(JSON.stringify(x));
@@ -546,5 +574,5 @@ document.addEventListener('click',protectCommit,true);document.addEventListener(
 window.addEventListener('storage',event=>{if(state&&event.key===state.key){load(state);render(true);}});
 language.subscribe(()=>{if(!state)return;state.panel.setAttribute('aria-label',t('title'));state.saveButton.textContent=t('save');state.checkButton.textContent=t('check');state.protectText.textContent=' '+t('protect');render(true);});
 const timer=setInterval(tick,700);window.addEventListener('pagehide',()=>{clearInterval(timer);leave();language.dispose();document.removeEventListener('click',protectCommit,true);document.removeEventListener('keydown',protectCommit,true);},{once:true});tick();
-
+}
 })();

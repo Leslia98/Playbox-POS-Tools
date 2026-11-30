@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         Playbox Odoo - 界面与快捷操作
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.22
+// @version      1.0.23
 // @description  POS 键盘快捷操作和购物车件数显示。左右切换已有订单，上下选择数量和价格，支持中文和西语。
 // @author       Playbox
 // @run-at       document-start
-// @match        https://*.odoo.com/pos/ui*
+// @match        https://*/pos/ui*
+// @noframes
 // @grant        GM_deleteValue
 // @grant        GM_getValue
 // @grant        GM_registerMenuCommand
@@ -18,12 +19,40 @@
 (function () {
 'use strict';
 
-if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostname)) return;
+const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
+if (window.top !== window.self || location.protocol !== "https:" || !posPage) return;
+// Backend service endpoints and sign-in pages are outside the Odoo application.
+if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
+let handleCheckoutKey;
+for (const type of ["keydown", "keypress", "keyup"]) {
+    window.addEventListener(type, event => handleCheckoutKey?.(event), true);
+}
 
-if (!/^\/pos\/ui(?:\/|$)/.test(location.pathname)) return;
+const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
+const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
+                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
+let attempts = 0;
+function startWhenOdooReady() {
+    const app = pageWindow.odoo;
+    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
+    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
+    const runtimeMatches = typeof app?.define === "function" &&
+        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
+    // Script managers can isolate the page's JavaScript globals. Its native assets
+    // and application shell are also visible from that isolated context.
+    const asset = document.querySelector(assets);
+    if (bodyMatches && (runtimeMatches || asset)) {
+        startPlayboxScript();
+    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
+        setTimeout(startWhenOdooReady, 500);
+    }
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
+else startWhenOdooReady();
 
+function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-ui")) return;
-document.documentElement?.setAttribute("data-pb-suite-ui","1.0.22");
+document.documentElement?.setAttribute("data-pb-suite-ui","1.0.23");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -338,10 +367,6 @@ const PBPrefs = (()=>{try{return createSuitePreferences(
 
 // suite-bootstrap-end
 
-let handleCheckoutKey;
-for (const type of ["keydown", "keypress", "keyup"]) {
-    window.addEventListener(type, event => handleCheckoutKey?.(event), true);
-}
 {
 const start = () => {
 (function () {
@@ -1060,5 +1085,5 @@ const start = () => {
 };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, {once:true}); else start();
 }
-
+}
 })();

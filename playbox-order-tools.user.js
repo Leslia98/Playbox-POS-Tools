@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         Playbox Odoo - 订单工具
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.19
+// @version      1.0.20
 // @description  支持整单退款、复制已付款订单和恢复未完成的复制操作。
 // @author       Playbox
 // @run-at       document-start
-// @match        https://*.odoo.com/pos/ui*
+// @match        https://*/pos/ui*
+// @noframes
 // @grant        none
 // @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-order-tools.user.js
 // @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-order-tools.user.js
@@ -14,12 +15,36 @@
 (function () {
 'use strict';
 
-if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostname)) return;
+const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
+if (window.top !== window.self || location.protocol !== "https:" || !posPage) return;
+// Backend service endpoints and sign-in pages are outside the Odoo application.
+if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
 
-if (!/^\/pos\/ui(?:\/|$)/.test(location.pathname)) return;
+const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
+const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
+                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
+let attempts = 0;
+function startWhenOdooReady() {
+    const app = pageWindow.odoo;
+    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
+    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
+    const runtimeMatches = typeof app?.define === "function" &&
+        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
+    // Script managers can isolate the page's JavaScript globals. Its native assets
+    // and application shell are also visible from that isolated context.
+    const asset = document.querySelector(assets);
+    if (bodyMatches && (runtimeMatches || asset)) {
+        startPlayboxScript();
+    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
+        setTimeout(startWhenOdooReady, 500);
+    }
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
+else startWhenOdooReady();
 
+function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-orders")) return;
-document.documentElement?.setAttribute("data-pb-suite-orders","1.0.19");
+document.documentElement?.setAttribute("data-pb-suite-orders","1.0.20");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -1734,5 +1759,5 @@ function createVerifiedRefundFill({getScreen,getPaidOrder,getPos,message}) {
 };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, {once:true}); else start();
 }
-
+}
 })();

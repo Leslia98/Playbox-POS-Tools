@@ -1,12 +1,12 @@
 // ==UserScript==
 // @name         Playbox Odoo - 历史库存查询
 // @namespace    playbox.stock.history
-// @version      1.0.28
+// @version      1.0.29
 // @description  修复滚动时数字透过表头；历史列采用原生表格单元格与间距，保留原版数字字体配色。
 // @author       Playbox
 // @license      MIT
-// @match        https://*.odoo.com/odoo*
-// @match        https://*.odoo.com/web*
+// @match        https://*/odoo*
+// @match        https://*/web*
 // @run-at       document-idle
 // @grant        none
 // @noframes
@@ -17,9 +17,37 @@
 
 (function(){
     'use strict';
-    if(window.top!==window.self||location.protocol!=='https:'||!location.hostname.endsWith('.odoo.com')||!/^\/(odoo|web)(?:\/|$)/.test(location.pathname))return;
+
+const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
+if (window.top !== window.self || location.protocol !== "https:" || !/^\/(?:odoo|web)(?:\/|$)/.test(location.pathname)) return;
+// Backend service endpoints and sign-in pages are outside the Odoo application.
+if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
+
+const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
+const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
+                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
+let attempts = 0;
+function startWhenOdooReady() {
+    const app = pageWindow.odoo;
+    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
+    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
+    const runtimeMatches = typeof app?.define === "function" &&
+        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
+    // Script managers can isolate the page's JavaScript globals. Its native assets
+    // and application shell are also visible from that isolated context.
+    const asset = document.querySelector(assets);
+    if (bodyMatches && (runtimeMatches || asset)) {
+        startPlayboxScript();
+    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
+        setTimeout(startWhenOdooReady, 500);
+    }
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
+else startWhenOdooReady();
+
+function startPlayboxScript() {
     if(document.documentElement.hasAttribute('pb-addon-history-instance'))return;
-    document.documentElement.setAttribute('pb-addon-history-instance','1.0.28');
+    document.documentElement.setAttribute('pb-addon-history-instance','1.0.29');
     const PBAddonCore119 = (function(){const module={exports:{}};
 /* New modules only. No writes to any of the nine 1.0.17 modules. */
 (function (root, factory) {
@@ -251,7 +279,7 @@ return module.exports;})();
 return module.exports;})();
 /* The builder embeds this inside each new module, after core.cjs and the unchanged language helper. */
 const Core = PBAddonCore119;
-const VERSION = '1.0.28';
+const VERSION = '1.0.29';
 const mod = name => window.odoo?.loader?.modules?.get(name);
 const services = () => window.odoo?.__WOWL_DEBUG__?.root?.env?.services;
 const plain = x => JSON.parse(JSON.stringify(x));
@@ -939,5 +967,5 @@ function addCompactStyle(){
     @media(max-width:760px){#pb-history-119.pbh-compact{margin:6px 8px}#pb-history-119.pbh-compact .pbh-compact-status{max-width:140px}#pb-history-119.pbh-compact [data-pbh-location]{max-width:200px}}
     `;document.head.append(style);
 }
-
+}
 })();

@@ -1,30 +1,56 @@
 // ==UserScript==
-// @name         Playbox Odoo - 配货中心 测试库专用
-// @namespace    https://pb-11-23.odoo.com/playbox-suite/qa
-// @version      1.2.18.16
+// @name         Playbox Odoo - 配货中心 正式版
+// @namespace    https://playboxelectronics1.odoo.com/playbox-suite
+// @version      1.2.18.18
 // @description  平板横屏单行整表；付款后补开配货；已出库仅扫码核对，不重复扣库存。保留扫码提速、F3/F4及原配货流程。
 // @author       Playbox
 // @run-at       document-start
-// @match        https://pb-11-23.odoo.com/pos/ui*
-// @match        https://pb-11-23.odoo.com/odoo*
-// @match        https://pb-11-23.odoo.com/web*
+// @match        https://*/pos/ui*
+// @match        https://*/odoo*
+// @match        https://*/web*
 // @noframes
 // @grant        GM_xmlhttpRequest
 // @grant        unsafeWindow
 // @connect      docs.google.com
+// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-fulfillment.user.js
+// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-fulfillment.user.js
 // ==/UserScript==
 
 (function () {
 'use strict';
 
-if (window.top !== window.self || location.origin !== "https://pb-11-23.odoo.com" ||
-    !/^\/(?:pos\/ui|odoo|web)(?:\/|$)/.test(location.pathname)) return;
+const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
+if (window.top !== window.self || location.protocol !== "https:" || !(posPage || /^\/(?:odoo|web)(?:\/|$)/.test(location.pathname))) return;
+// Backend service endpoints and sign-in pages are outside the Odoo application.
+if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
+
+const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
+const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
+                       : 'script[src*="/web/assets/"][src*="web.assets_web"]';
+let attempts = 0;
+function startWhenOdooReady() {
+    const app = pageWindow.odoo;
+    const bodyMatches = document.body?.classList.contains(posPage ? "pos" : "o_web_client");
+    const session = app?.loader?.modules?.get?.("@web/session")?.session ?? app?.__session_info__;
+    const runtimeMatches = typeof app?.define === "function" &&
+        (posPage ? Number(app.pos_config_id) > 0 : Boolean(session?.db && session?.uid));
+    // Script managers can isolate the page's JavaScript globals. Its native assets
+    // and application shell are also visible from that isolated context.
+    const asset = document.querySelector(assets);
+    if (bodyMatches && (runtimeMatches || asset)) {
+        startFulfillment();
+    } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
+        setTimeout(startWhenOdooReady, 500);
+    }
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startWhenOdooReady, {once: true});
+else startWhenOdooReady();
 
 function startFulfillment() {
 const PBFUL_ENTRY_MARKER = /^\/pos\/ui(?:\/|$)/.test(location.pathname) ? "data-pb-suite-fulfillment-pos" : "data-pb-suite-fulfillment-workspace";
 if (document.documentElement?.hasAttribute(PBFUL_ENTRY_MARKER)) return;
-document.documentElement?.setAttribute(PBFUL_ENTRY_MARKER,"1.2.18.16");
-document.documentElement?.setAttribute("data-pbful-installation","unified:1.2.18.16");
+document.documentElement?.setAttribute(PBFUL_ENTRY_MARKER,"1.2.18.18");
+document.documentElement?.setAttribute("data-pbful-installation","unified:1.2.18.18");
 
 
 
@@ -1257,7 +1283,7 @@ if(document.body)pbEnsureLanguageEntry();else document.addEventListener("DOMCont
 
 (function () {
 const PBFUL_MODE = /^\/pos\/ui(?:\/|$)/.test(location.pathname) ? "desktop" : "workspace";
-const PBFUL_VERSION = "1.2.18.16";
+const PBFUL_VERSION = "1.2.18.18";
 
 (function () {
     "use strict";
@@ -1563,7 +1589,7 @@ function normalizeDashboardPreferences(record) {
                 return;
             }
             delete container.dataset.pbColorFallback;
-            if (!['1.0.17',this.version].includes(api.version)) {
+            if (!['1.0.17','1.0.18',this.version].includes(api.version)) {
                 container.textContent=lang==='es'
                     ? 'Las versiones del módulo de colores y del surtido no coinciden. Actualice ambos y vuelva a abrir la página.'
                     : '拆色模块与配货工作台版本不一致，请更新为同一套版本后重新打开页面。';
@@ -2606,7 +2632,6 @@ function legacyReviewReplay(events, snapshot) {
         state.taskMembership ||= new Map();state.taskMembership.set(row.key,verified);invalidateDashboardIndex();return verified;
     }
     function taskTiming(action) {
-        if (location.hostname !== 'pb-11-23.odoo.com') return;
         const navigation = performance.getEntriesByType('navigation')[0];
         if (!new URL(navigation?.name || location.href).searchParams.has('pbfulTiming')) return;
         const start = performance.now(), marks = {};
@@ -13121,24 +13146,4 @@ async function fulfillmentPay() {
 })();
 
 }
-
-    const pageWindow = typeof unsafeWindow === "object" && unsafeWindow ? unsafeWindow : window;
-    const isPos = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
-    let readyAttempts = 0;
-    function startWhenOdooReady() {
-        const correctPage = document.body?.classList.contains(isPos ? "pos" : "o_web_client");
-        const odoo = pageWindow.odoo;
-        const session = odoo?.loader?.modules?.get?.("@web/session")?.session ?? odoo?.__session_info__;
-        const openedApp = isPos ? Number(odoo?.pos_config_id) > 0 : Boolean(session?.db && session?.uid);
-        if (correctPage && typeof odoo?.define === "function" && openedApp) {
-            startFulfillment();
-        } else if (++readyAttempts < 120) {
-            setTimeout(startWhenOdooReady, 500);
-        }
-    }
-    if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", startWhenOdooReady, { once: true });
-    } else {
-        startWhenOdooReady();
-    }
 })();

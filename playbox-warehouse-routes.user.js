@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Playbox Odoo - 仓库路线与收藏
 // @namespace    playbox.internal.transfer
-// @version      1.0.22
+// @version      1.0.24
 // @description  恢复原版路线界面与尺寸，保留新版路线保护和收藏逻辑。
 // @author       Playbox
 // @match        https://*.odoo.com/odoo*
@@ -9,6 +9,8 @@
 // @run-at       document-idle
 // @grant        none
 // @noframes
+// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-warehouse-routes.user.js
+// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-warehouse-routes.user.js
 // ==/UserScript==
 // Source: user-supplied Playbox 仓库路线：收藏与快捷设置 1.0.1; original retained in checkpoint-1/old-two.
 
@@ -16,7 +18,7 @@
     'use strict';
     if(window.top!==window.self||location.protocol!=='https:'||!location.hostname.endsWith('.odoo.com')||!/^\/(odoo|web)(?:\/|$)/.test(location.pathname))return;
     if(document.documentElement.hasAttribute('pb-addon-routes-instance'))return;
-    document.documentElement.setAttribute('pb-addon-routes-instance','1.0.22');
+    document.documentElement.setAttribute('pb-addon-routes-instance','1.0.24');
     const PBAddonCore119 = (function(){const module={exports:{}};
 /* New modules only. No writes to any of the nine 1.0.17 modules. */
 (function (root, factory) {
@@ -248,7 +250,7 @@ return module.exports;})();
 return module.exports;})();
 /* The builder embeds this inside each new module, after core.cjs and the unchanged language helper. */
 const Core = PBAddonCore119;
-const VERSION = '1.0.22';
+const VERSION = '1.0.24';
 const mod = name => window.odoo?.loader?.modules?.get(name);
 const services = () => window.odoo?.__WOWL_DEBUG__?.root?.env?.services;
 const plain = x => JSON.parse(JSON.stringify(x));
@@ -440,7 +442,7 @@ async function apply(route){
         const source=await resolve(s,'location_id',route,valid),dest=await resolve(s,'location_dest_id',route,valid);
         wanted.location_id=relationId(source);wanted.location_dest_id=relationId(dest);
         await boundedUpdate(s,{location_id:source,location_dest_id:dest},valid);
-        if(!valid())return;verifyDetails(s,wanted);s.message='applied';s.error=false;
+        if(!valid())return;s.message=verifyDetails(s,wanted)?'applied':'partialCheck';s.error=false;
         const prefs=latestPrefs(s),i=prefs.routes.findIndex(x=>signature(x)===signature(route));
         if(i>=0){prefs.routes[i]={...prefs.routes[i],ids:snapshot(s).ids};if(!store.set(s.key,JSON.stringify(prefs)))s.message='storage';s.prefs=prefs;}
     }catch(e){if(valid()){s.error=true;s.message=e.code||e.message||'failed';}}
@@ -462,7 +464,7 @@ function hook(s){
             await boundedUpdate(s,{...changes},valid);
             const src=await resolve(s,'location_id',before,valid),dst=await resolve(s,'location_dest_id',before,valid);
             await boundedUpdate(s,{location_id:src,location_dest_id:dst},valid);
-            if(valid()){verifyDetails(s,{location_id:before.ids.location_id,location_dest_id:before.ids.location_dest_id});s.message='checked';}
+            if(valid()){const full=verifyDetails(s,{location_id:before.ids.location_id,location_dest_id:before.ids.location_dest_id});s.message=full?'checked':'partialCheck';}
         }catch(e){if(valid()){s.error=true;s.message=e.code||e.message||'failed';}if(e.pbNativeUpdate)throw e;}
         finally{if(s.busyEpoch===epoch)s.busy=false;if(valid())render();}
     };

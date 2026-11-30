@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Playbox Odoo - 快捷调货
 // @namespace    playbox.internal.pos.transfer
-// @version      0.2.16
+// @version      0.2.17
 // @description  POS 快捷调货 · Odoo Online 通用版
 // @match        https://*.odoo.com/pos/*
 // @match        https://*.odoo.com/odoo
@@ -10,12 +10,14 @@
 // @noframes
 // @run-at       document-idle
 // @grant        none
+// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-transfer.user.js
+// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-transfer.user.js
 // ==/UserScript==
 (() => {
 'use strict';
 const KIND='transfer', GLOBAL='PBQuickTransfer';
 /* Shared source copied into each independent userscript at build time. */
-const VERSION = '0.2.16';
+const VERSION = '0.2.17';
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const idOf = value => Array.isArray(value) ? value[0] : value?.id || value || false;
 const round = (n, step = .01) => Math.round((n + Number.EPSILON) / step) * step;
@@ -585,7 +587,10 @@ async function commit(confirmShortage=false) {
    if(record.state==='done')return record;
    if(record.state==='cancel')throw Error(t('这张单已取消。','Este traslado fue cancelado.'));
    const moves=await checkedMoves(record);
-   for(const move of moves)await rpc('stock.move','write',[[move.id],{quantity:move.product_uom_qty,picked:true}]);
+   if(moves.some(move=>move.picked && Math.abs(move.quantity-move.product_uom_qty)>1e-6))
+     throw Error(t('后台已记录部分实际拣货，请核对原单。','Hay cantidades recogidas parcialmente. Revise el traslado original.'));
+   const commands=moves.filter(move=>!move.picked).map(move=>[1,move.id,{quantity:move.product_uom_qty,picked:true}]);
+   if(commands.length)await rpc('stock.picking','write',[[record.id],{move_ids:commands}]);
    const result=await rpc('stock.picking','button_validate',[[record.id]]);
    [record]=await rpc('stock.picking','read',[[record.id],pickingFields]);draft.phase=record.state;persist();
    if(record.state!=='done')throw Error(t('Odoo 还需要确认其他信息，请在后台打开此单继续。单据已保留，不会重复创建。','Odoo requiere información adicional. Abra el traslado en Inventario; no se creará otro.'));

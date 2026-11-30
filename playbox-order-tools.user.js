@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         Playbox Odoo - 订单工具
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.17
-// @description  订单工具；定向修复候选，已通过本地回归，待安装后组合验收。
+// @version      1.0.19
+// @description  支持整单退款、复制已付款订单和恢复未完成的复制操作。
 // @author       Playbox
 // @run-at       document-start
 // @match        https://*.odoo.com/pos/ui*
 // @grant        none
+// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-order-tools.user.js
+// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-order-tools.user.js
 // ==/UserScript==
 
 (function () {
@@ -17,7 +19,7 @@ if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostnam
 if (!/^\/pos\/ui(?:\/|$)/.test(location.pathname)) return;
 
 if (document.documentElement?.hasAttribute("data-pb-suite-orders")) return;
-document.documentElement?.setAttribute("data-pb-suite-orders","1.0.17");
+document.documentElement?.setAttribute("data-pb-suite-orders","1.0.19");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -1228,9 +1230,9 @@ function createVerifiedRefundFill({getScreen,getPaidOrder,getPos,message}) {
         records[String(order.uuid)] = {...records[String(order.uuid)],uuid:String(order.uuid),phase,at:new Date().toISOString(),name:order.name || ""};
         pbCopyWriteJournal(records);
     }
-    function pbCopyIsQuarantined(order, allowBuilding = true) {
+    function pbCopyIsQuarantined(order, allowBuilding = true, journal) {
         if (!order?.uuid || (allowBuilding && pbCopyBuilding.has(String(order.uuid)))) return false;
-        const record = pbCopyReadJournal()[String(order.uuid)];
+        const record = (journal ?? pbCopyReadJournal())[String(order.uuid)];
         return Boolean((record && !["completed","removed"].includes(record.phase)) || order.pb_copy_incomplete || String(order.internal_note || "").includes("[PB COPY INCOMPLETE]"));
     }
     function pbAssertCopyComplete(order, allowBuilding = true) {
@@ -1276,7 +1278,8 @@ function createVerifiedRefundFill({getScreen,getPaidOrder,getPos,message}) {
             Payment.prototype.validateOrder = guard;
         }
         const pos = pbGetPosStore();
-        for (const order of pos?.getOpenOrders?.() || []) pbRepairLegacyCopyNote(order);
+        const openOrders = pos?.getOpenOrders?.() || [];
+        for (const order of openOrders) pbRepairLegacyCopyNote(order);
         for (const name of ["addLineToCurrentOrder", "addLineToOrder"]) {
             const original = pos?.[name];
             if (typeof original !== "function" || original.__pbCopyRecovery) continue;
@@ -1288,7 +1291,8 @@ function createVerifiedRefundFill({getScreen,getPaidOrder,getPos,message}) {
             guard.__pbCopyRecovery = true;
             pos[name] = guard;
         }
-        const incomplete = (pos?.getOpenOrders?.() || []).filter(order => pbCopyIsQuarantined(order));
+        const journal = openOrders.length ? pbCopyReadJournal() : {};
+        const incomplete = openOrders.filter(order => pbCopyIsQuarantined(order, true, journal));
         let button = document.getElementById("pb-copy-recovery");
         if (!incomplete.length) { button?.remove(); return; }
         if (!button) {
@@ -1719,6 +1723,8 @@ function createVerifiedRefundFill({getScreen,getPaidOrder,getPos,message}) {
       orderToolsFrame = 0; processRefundButton(); processCopyOrderButton();
     });
   }
+  document.addEventListener("visibilitychange", refreshOrderTools);
+  window.addEventListener("storage", e => { if (e.key === PB_COPY_JOURNAL || e.key === null) refreshOrderTools(); });
   new MutationObserver(refreshOrderTools).observe(document.body, { childList:true, subtree:true });
   refreshOrderTools();
 

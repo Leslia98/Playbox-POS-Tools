@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Playbox Odoo - 小票与打印
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.17
-// @description  小票与打印；定向修复候选，已通过本地回归，待安装后组合验收。
+// @version      1.0.19
+// @description  调整 POS 小票排版，支持确认单和收款小票打印。
 // @author       Playbox
 // @run-at       document-start
 // @match        https://*.odoo.com/pos/ui*
@@ -12,6 +12,8 @@
 // @grant        GM_setValue
 // @grant        GM_unregisterMenuCommand
 // @grant        unsafeWindow
+// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-receipt-printing.user.js
+// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-receipt-printing.user.js
 // ==/UserScript==
 
 (function () {
@@ -22,7 +24,7 @@ if (location.protocol !== "https:" || !/(^|\.)odoo\.com$/i.test(location.hostnam
 if (!/^\/pos\/ui(?:\/|$)/.test(location.pathname)) return;
 
 if (document.documentElement?.hasAttribute("data-pb-suite-receipt")) return;
-document.documentElement?.setAttribute("data-pb-suite-receipt","1.0.17");
+document.documentElement?.setAttribute("data-pb-suite-receipt","1.0.19");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -356,8 +358,8 @@ const window = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis.w
     }
 
     @media print {
-      body * { visibility: hidden; }
-      .pb-plain, .pb-plain * { visibility: visible; }
+      body:has([data-pb-print-target]) * { visibility: hidden; }
+      [data-pb-print-target] .pb-plain, [data-pb-print-target] .pb-plain * { visibility: visible; }
 
       html, body {
         height: auto !important;
@@ -384,8 +386,8 @@ const window = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis.w
         box-sizing: border-box;
       }
 
-      thead { display: table-row-group; }
-      tr, td, div { page-break-inside: avoid; break-inside: avoid; }
+      .pb-plain thead { display: table-row-group; }
+      .pb-plain :is(tr, td, div) { page-break-inside: avoid; break-inside: avoid; }
     }
 
     /* 屏幕预览 */
@@ -652,12 +654,9 @@ max-height: 60px !important;
       return /[\u4e00-\u9fa5]/.test(str);
   }
 
-  function getReceipt() {
-    return (
-      document.querySelector(".pos-receipt") ||
-      document.querySelector(".o_pos_receipt") ||
-      document.querySelector(".receipt-screen .pos-receipt")
-    );
+  const receiptSelector = ".pos-receipt, .o_pos_receipt";
+  function receiptWithin(root) {
+    return root?.matches?.(receiptSelector) ? root : root?.querySelector?.(receiptSelector);
   }
 
   // ============ 3. 店铺信息配置 ============
@@ -716,9 +715,8 @@ RFC: CPE220905HY7`
   };
 
   // ============ 4. 核心逻辑 ============
-  function customize() {
-    const r = getReceipt();
-    if (!r || r.dataset.pbDone === "7.39") return;
+  function customize(r) {
+    if (!r || r.querySelector(":scope > .pb-plain") || !r.querySelector(".orderline, .pos-receipt-amount")) return;
 
     // === 店铺识别 ===
     const rawText = r.textContent.toUpperCase();
@@ -732,7 +730,6 @@ RFC: CPE220905HY7`
         currentShop = SHOPS.SHOP_27;
     }
 
-    r.dataset.pbDone = "7.39";
 
     // --- A. 数据提取 ---
 
@@ -872,7 +869,8 @@ RFC: CPE220905HY7`
       `;
     });
 
-    const totalNode = r.querySelector(".pos-receipt-amount .pos-receipt-right-align");
+    const totalNode = r.querySelector(".receipt-to-pay .pos-receipt-right-align") ||
+      r.querySelector(".receipt-total .pos-receipt-right-align") || r.querySelector(".pos-receipt-amount .pos-receipt-right-align");
     if (totalNode) totalAmount = parseAmount(totalNode.textContent);
 
     // --- 支付处理 ---
@@ -906,7 +904,9 @@ RFC: CPE220905HY7`
         }
     });
 
-    const change = payTotal - totalAmount;
+    const nativeChange = r.querySelector(".receipt-change .pos-receipt-right-align");
+    const change = nativeChange ? parseAmount(nativeChange.textContent) :
+      r.querySelector(".receipt-total") ? 0 : payTotal - totalAmount;
 
     // === 动态支付模块 ===
     let paymentBlockHtml = "";
@@ -1011,18 +1011,39 @@ DEFECTO DE FABRICA</div>
     return String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   }
 
+  function formatReceipts(root) {
+    if (root.matches?.(receiptSelector)) customize(root);
+    root.querySelectorAll(receiptSelector).forEach(customize);
+  }
   const nativePrint = window.print;
-  window.print = function () {
-    customize();
-    setTimeout(() => {
-        nativePrint.call(window);
-    }, 500);
+  window.print = function (...args) {
+    const receipt = args[0] ? receiptWithin(args[0]) :
+      receiptWithin(document.querySelector(".receipt-screen")) ||
+      receiptWithin(document.querySelector(".render-container")) || receiptWithin(document);
+    if (!receipt) return nativePrint.apply(window, args);
+    customize(receipt);
+    if (!receipt.querySelector(":scope > .pb-plain")) return nativePrint.apply(window, args);
+    const print = () => {
+      if (!receipt.isConnected) return;
+      receipt.setAttribute("data-pb-print-target", "");
+      try { return nativePrint.apply(window, args); }
+      finally { receipt.removeAttribute("data-pb-print-target"); }
+    };
+    const pending = [...receipt.querySelectorAll("img")].filter(img => !img.complete && img.decode);
+    if (!pending.length) return print();
+    let timer;
+    Promise.race([Promise.allSettled(pending.map(img => img.decode())),
+      new Promise(resolve => { timer = setTimeout(resolve, 2500); })])
+      .then(print).finally(() => clearTimeout(timer));
   };
-
-  new MutationObserver(() => customize()).observe(document.body, {
-    childList: true,
-    subtree: true,
-  });
+  formatReceipts(document);
+  new MutationObserver(records => {
+    for (const record of records) {
+      const parent = record.target.closest?.(receiptSelector);
+      if (parent) customize(parent);
+      else for (const node of record.addedNodes) if (node.nodeType === 1) formatReceipts(node);
+    }
+  }).observe(document.body, { childList: true, subtree: true });
 })();
 })();
 };
@@ -1127,7 +1148,7 @@ const start = () => {
   function getCurrentOrder() {
     const pos = getPosModel();
     if (!pos) return null;
-    return pos.selectedOrder || null;
+    return pos.getOrder?.() || pos.selectedOrder || null;
   }
 
   function getOrderLineCount(order) {
@@ -1178,8 +1199,10 @@ const start = () => {
       printNotice("订单为空，无法打印。","El pedido está vacío; no se puede imprimir.");
         return;
       }
-      await pos.printReceipt({ order: order, printBillActionTriggered: true });
-      console.log("确认单已打印");
+      const result = await pos.printReceipt({ order, printBillActionTriggered: true });
+      if (!result || result.successful === false) {
+        printNotice("打印服务未确认，请核对打印机或打印预览。","La impresión no se confirmó. Revisa la impresora o la vista previa.");
+      }
     } catch (err) {
       console.error("[PB] printConfirmReceipt error:", err);
       console.error("打印失败:", err?.message || err);

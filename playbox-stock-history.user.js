@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Playbox Odoo - 历史库存查询
 // @namespace    playbox.stock.history
-// @version      1.0.26
+// @version      1.0.28
 // @description  修复滚动时数字透过表头；历史列采用原生表格单元格与间距，保留原版数字字体配色。
 // @author       Playbox
 // @license      MIT
@@ -10,6 +10,8 @@
 // @run-at       document-idle
 // @grant        none
 // @noframes
+// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-stock-history.user.js
+// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-stock-history.user.js
 // ==/UserScript==
 // Source: user-supplied Odoo Stock History RPC (V23.88 SearchBar Ultra), metadata 23.89.
 
@@ -17,7 +19,7 @@
     'use strict';
     if(window.top!==window.self||location.protocol!=='https:'||!location.hostname.endsWith('.odoo.com')||!/^\/(odoo|web)(?:\/|$)/.test(location.pathname))return;
     if(document.documentElement.hasAttribute('pb-addon-history-instance'))return;
-    document.documentElement.setAttribute('pb-addon-history-instance','1.0.26');
+    document.documentElement.setAttribute('pb-addon-history-instance','1.0.28');
     const PBAddonCore119 = (function(){const module={exports:{}};
 /* New modules only. No writes to any of the nine 1.0.17 modules. */
 (function (root, factory) {
@@ -249,7 +251,7 @@ return module.exports;})();
 return module.exports;})();
 /* The builder embeds this inside each new module, after core.cjs and the unchanged language helper. */
 const Core = PBAddonCore119;
-const VERSION = '1.0.26';
+const VERSION = '1.0.28';
 const mod = name => window.odoo?.loader?.modules?.get(name);
 const services = () => window.odoo?.__WOWL_DEBUG__?.root?.env?.services;
 const plain = x => JSON.parse(JSON.stringify(x));
@@ -429,7 +431,7 @@ const DICT = {
  chooseFirst:['先选择查询库位，或明确使用当前公司仓库范围。','Elija una ubicación o confirme los almacenes de las empresas activas.'],
  queryHint:['库位已确认，点击「查询 / 刷新」显示库存。','Ubicación confirmada. Pulse Consultar / actualizar.'],
  hiddenColumns:['库存列均已关闭，请至少勾选一项。','Todas las columnas están ocultas; active al menos una.'],
- rowHint:['历史数量在数量右侧；点击可看查询时间、库位和单位。','Las existencias históricas están junto a la cantidad; pulse para ver fecha, ubicación y unidad.'],
+ rowHint:['历史数量在表格最右侧；点击可看查询时间、库位和单位。','Las existencias históricas están al final de la tabla; pulse para ver fecha, ubicación y unidad.'],
  fixedHint:['当前为指定时点摘要，结果显示在下方面板，不写入移动历史列。','Resumen a una fecha: los resultados aparecen abajo, no en las líneas de movimientos.'],
  floating:['浮动面板','Panel flotante'],docked:['固定到列表上方','Acoplar encima de la lista'],readonly:['只读查询','Solo consulta'],
  more:['更多工具','Más herramientas'],display:['显示库存列','Columnas de existencias'],basis:['查询范围','Alcance'],
@@ -632,10 +634,10 @@ function paintResults(){
     if(JSON.stringify(existing)!==JSON.stringify(colKeys))removeColumns();
     for(const k of colKeys){
         let th=header.querySelector('[data-pb-history-column="'+k+'"]');
-        if(!th){th=element('th',t(k+'Short'),{'data-pb-history-column':k,scope:'col',title:t(k),className:'align-middle o_list_number_th w-print-auto'});th.style.cssText='width:132px;min-width:132px;white-space:nowrap';insertHistoryCell(header,th,true);}
+        if(!th){th=element('th',t(k+'Short'),{'data-pb-history-column':k,scope:'col',title:t(k),className:'align-middle o_list_number_th w-print-auto'});th.style.cssText='width:132px;min-width:132px;white-space:nowrap';header.append(th);}
         else if(th.textContent!==t(k+'Short'))th.textContent=t(k+'Short');
-        insertHistoryCell(header,th,true);
     }
+    alignHistoryCells(header,colKeys);
     const itemMap=new Map(items.map(item=>[item.point,item]));
     const records=new Map(Array.from(c.model.root.records||[],record=>[String(record.id),record]));
     for(const tr of table.querySelectorAll('tbody > tr.o_data_row')){
@@ -643,8 +645,8 @@ function paintResults(){
         const item=itemMap.get(point);
         for(const k of colKeys){
             let td=tr.querySelector('[data-pb-history-column="'+k+'"]');
-            if(!td){td=element('td',null,{'data-pb-history-column':k,className:'o_data_cell o_list_number'});td.append(actionButton('',event=>{event.stopPropagation();const current=event.currentTarget.pbItem;if(current)detail(current);else if(!historyScopeReady())locationDialog(true);else query(true);}));insertHistoryCell(tr,td,false);}
-            insertHistoryCell(tr,td,false);const button=td.firstChild;
+            if(!td){td=element('td',null,{'data-pb-history-column':k,className:'o_data_cell o_list_number'});td.append(actionButton('',event=>{event.stopPropagation();const current=event.currentTarget.pbItem;if(current)detail(current);else if(!historyScopeReady())locationDialog(true);else query(true);}));tr.append(td);}
+            const button=td.firstChild;
             const pending=!resolved?'location':preparing?'running':!lastError||['scopeChanged','idle'].includes(lastError)?'unqueried':lastError;
             const state=item?.reason||item?.error||item?.status||pending;
             const text=item?.result?amount(item.result.data[k],item.unit):t(state);
@@ -653,17 +655,27 @@ function paintResults(){
             button.title=text+' · '+t(k)+' · '+(item?.scopeLabel||basisEl.textContent)+(item?.scope?.at?' · '+item.scope.at+' UTC':'');
             if(button.textContent!==text)button.textContent=text;
         }
+        alignHistoryCells(tr,colKeys);
     }
 }
-function insertHistoryCell(row,cell,isHead){
-    const fields=['quantity','quantity_product_uom','quantity_done'];
-    const quantity=fields.map(key=>row.querySelector((isHead?'[data-name="':'[name="')+key+'"]')).find(Boolean);
-    const keys=['hand','act','virt'].filter(key=>prefs[key]),index=keys.indexOf(cell.dataset.pbHistoryColumn);
-    const previous=index>0?row.querySelector('[data-pb-history-column="'+keys[index-1]+'"]'):quantity;
-    if(previous){if(previous.nextElementSibling!==cell)row.insertBefore(cell,previous.nextElementSibling);return;}
-    const next=keys.slice(index+1).map(key=>row.querySelector('[data-pb-history-column="'+key+'"]')).find(Boolean);
-    const anchor=next||row.querySelector(isHead?'.o_list_actions_header':'.o_list_record_remove');
-    if(cell.nextElementSibling!==anchor||cell.parentElement!==row)row.insertBefore(cell,anchor||null);
+function historyActionAnchor(row){
+    let node=row.lastElementChild,anchor=null;
+    while(node){
+        if(!node.hasAttribute('data-pb-history-column')){
+            if(!node.matches('.o_list_actions_header,.o_list_open_form_view,.o_list_record_open_form_view,.o_list_record_remove,.w-print-0.p-print-0')||node.hasAttribute('name')||node.hasAttribute('data-name'))break;
+            anchor=node;
+        }
+        node=node.previousElementSibling;
+    }
+    return anchor;
+}
+function alignHistoryCells(row,keys){
+    let anchor=historyActionAnchor(row);
+    for(let i=keys.length-1;i>=0;i--){
+        const cell=row.querySelector('[data-pb-history-column="'+keys[i]+'"]');
+        if(cell&&cell.nextElementSibling!==anchor)row.insertBefore(cell,anchor);
+        if(cell)anchor=cell;
+    }
 }
 
 function historyScopeReady(){try{supportedScope(pageSnapshot());return true;}catch{return false;}}
@@ -673,9 +685,10 @@ function repairListColumns(){
     const keys=['hand','act','virt'].filter(key=>prefs[key]),header=table.tHead?.rows[0],rows=[...table.querySelectorAll('tbody > tr.o_data_row')];
     const headers=header?.querySelectorAll('[data-pb-history-column]').length||0,cells=table.querySelectorAll('tbody > tr.o_data_row > [data-pb-history-column]').length;
     const misplaced=keys.length&&[header,...rows].filter(Boolean).some(row=>{
-        const isHead=row===header,quantity=['quantity','quantity_product_uom','quantity_done'].map(key=>row.querySelector((isHead?'[data-name="':'[name="')+key+'"]')).find(Boolean);
-        if(!quantity)return false;let next=quantity.nextElementSibling;
-        for(const key of keys){if(next?.dataset.pbHistoryColumn!==key)return true;next=next.nextElementSibling;}return false;
+        const anchor=historyActionAnchor(row);
+        let cell=anchor?anchor.previousElementSibling:row.lastElementChild;
+        for(let i=keys.length-1;i>=0;i--){if(cell?.dataset.pbHistoryColumn!==keys[i])return true;cell=cell.previousElementSibling;}
+        return false;
     });
     if(headers!==keys.length||cells!==rows.length*keys.length||misplaced)renderResults();
 }

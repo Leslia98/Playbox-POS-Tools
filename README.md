@@ -12,7 +12,7 @@
 | [补货｜缺货提醒与货源](./playbox-replenishment.user.js) | 补货提醒 | 0.1.31 |
 | [调货｜创建内部调拨单](./playbox-transfer.user.js) | 快捷调货 | 0.2.19 |
 | [调货｜仓库路线与收藏](./playbox-warehouse-routes.user.js) | 仓库路线与收藏 | 1.0.26 |
-| [库存｜按日期查历史库存](./playbox-stock-history.user.js) | 历史库存查询、挂单补数量 | 1.0.31 |
+| [库存｜按日期查历史库存](./playbox-stock-history.user.js) | 历史库存查询、挂单补数量 | 1.0.32 |
 | [库存｜按颜色拆分制造单](./playbox-color-manufacturing.user.js) | 拆色与制造 | 1.0.20 |
 | [收银｜商品百分比折扣](./playbox-discount.user.js) | 优惠 | 0.2.14 |
 | [收银｜小盒码与包装换算](./playbox-packaging-barcodes.user.js) | 包装条码与单位 | 1.0.24 |

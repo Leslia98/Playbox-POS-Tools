@@ -1,0 +1,43 @@
+diff --git a/README.md b/README.md
+index 7e322c2b86a51a6ddd71997148253e538d17b18b..ecf4354c3054c8d425999cfd1676ca6360acd46c 100644
+--- a/README.md
++++ b/README.md
+@@ -22,3 +22,3 @@
+ | [收银｜切单与付款快捷键](./playbox-ui-shortcuts.user.js) | 界面与快捷操作 | 1.0.24 |
+-| [收银｜复制已付款订单与退款](./playbox-order-tools.user.js) | 订单工具 | 1.0.21 |
++| [收银｜订单同步到后台、复制与退款](./playbox-order-tools.user.js) | 订单工具 | 1.0.22 |
+ | [盘点｜HR27 实盘同步到表格](./playbox-hr27-stocktake.user.js) | HR27 盘点实时填表 | 1.0.3 |
+@@ -29,2 +29,4 @@ HR27 盘点在每个站点单独绑定表格。首次为一个站点配置时，
+ 
++在 POS 商品页，按 F11 将当前订单同步为后台销售单。订单工具还支持复制已付款订单和整单退款。
++
+ 配货支持单件码和小盒码。POS 商品页可用 ← → 切换已有订单，选中商品后用 ↑ ↓ 切换数量（Cant.）和价格（Precio）。
+diff --git a/playbox-order-tools.user.js b/playbox-order-tools.user.js
+index c8f9ac069fde86dd64d7abe58a44906250b14f6f..99b342caf759b2c978ab3563f31fa1ac713142ce 100644
+--- a/playbox-order-tools.user.js
++++ b/playbox-order-tools.user.js
+@@ -2,11 +2,11 @@
+ // @name         Playbox Odoo - 订单工具
+-// @name:zh       收银｜复制已付款订单与退款
+-// @name:zh-CN    收银｜复制已付款订单与退款
+-// @name:zh-Hans  收银｜复制已付款订单与退款
+-// @name:es       Caja · Copiar pedidos pagados y reembolsar
+-// @name:es-MX    Caja · Copiar pedidos pagados y reembolsar
+-// @name:en       POS · Copy paid orders and issue refunds
++// @name:zh       收银｜订单同步到后台、复制与退款
++// @name:zh-CN    收银｜订单同步到后台、复制与退款
++// @name:zh-Hans  收银｜订单同步到后台、复制与退款
++// @name:es       Caja · Sincronizar con Ventas, copiar y reembolsar
++// @name:es-MX    Caja · Sincronizar con Ventas, copiar y reembolsar
++// @name:en       POS · Sync orders to Sales, copy and refund
+ // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
+-// @version      1.0.21
+-// @description  复制已付款订单、办理整单退款。
++// @version      1.0.22
++// @description  按 F11 将当前 POS 订单同步到后台销售单，支持复制已付款订单和整单退款。
+ // @author       Playbox
+@@ -52,3 +52,3 @@ function startPlayboxScript() {
+ if (document.documentElement?.hasAttribute("data-pb-suite-orders")) return;
+-document.documentElement?.setAttribute("data-pb-suite-orders","1.0.21");
++document.documentElement?.setAttribute("data-pb-suite-orders","1.0.22");
+ 

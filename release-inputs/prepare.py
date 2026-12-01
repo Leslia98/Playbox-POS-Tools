@@ -1,0 +1,70 @@
+"""Rebuild the reviewed Git trees from the public patch, preserving existing script bytes."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+BASES = {
+    'main': '6e39368490dfe28aca879ae36cff10600fe5e96a',
+    'develop': '066e85b9c10f28021883a97c91c6e407f3997e5d',
+}
+TREES = {
+    'main': '44f10435954d1585131c26720a5caf750563e752',
+    'develop': 'ac20cb880f68cf97c7196101342899e08e06e4e9',
+}
+
+def prepare(repo, patch, indices):
+    def git(*args, index=None, data=None):
+        env = os.environ.copy()
+        if index is not None:
+            env['GIT_INDEX_FILE'] = str(indices / index)
+        return subprocess.check_output(['git','-C',str(repo),*args], input=data, env=env)
+
+    def revision(name):
+        return git('rev-parse',name).decode().strip()
+
+    def put(index, target, blob):
+        git('update-index','--add','--cacheinfo','100644,'+blob+','+target,index=index)
+
+    git('read-tree',BASES['main'],index='main')
+    git('-c','core.autocrlf=false','apply','--cached','--whitespace=nowarn','--unidiff-zero','-',index='main',data=patch.read_bytes())
+    names = git('diff','--cached','--name-only','-z',BASES['main'], index='main').decode().split('\0')[:-1]
+    scripts = [n for n in names if '/' not in n and n.endswith('.user.js')]
+    assert scripts == ['playbox-order-tools.user.js']
+    assert set(names) == set(scripts) | {'README.md'}
+    roots = {n: git('rev-parse',':'+n,index='main').decode().strip() for n in names}
+    git('read-tree',BASES['develop'],index='develop')
+    for name, blob in roots.items():
+        put('develop',name,blob)
+    for branch in BASES:
+        aliases = git('ls-tree','-r','--name-only',BASES[branch],'test').decode().splitlines()
+        for alias in aliases:
+            if alias == 'test/playbox-order-tools.user.js':
+                put(branch,alias,roots[alias.split('/')[1]])
+        tree = git('write-tree',index=branch).decode().strip()
+        if tree != TREES[branch]:
+            raise ValueError(f'{branch}: constructed tree {tree}, expected {TREES[branch]}')
+        print(branch,tree)
+    return git, revision
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('repo',type=Path); parser.add_argument('patch',type=Path)
+    parser.add_argument('--publish',action='store_true')
+    args=parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        git,revision=prepare(args.repo.resolve(),args.patch.resolve(),Path(tmp).resolve())
+        if args.publish:
+            commits = {}
+            for branch,base in BASES.items():
+                tip=revision('refs/remotes/origin/'+branch)
+                if tip == base:
+                    commits[branch] = git('commit-tree',TREES[branch],'-p',base,'-m','Identify F11 order sync in the order tools name and description').decode().strip()
+                elif revision(tip+'^{tree}') == TREES[branch] and revision(tip+'^') == base:
+                    commits[branch] = tip
+                else:
+                    raise RuntimeError(f'{branch} changed since review')
+            with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as output:
+                for branch,commit in commits.items():
+                    print(f'{branch}={commit}',file=output)

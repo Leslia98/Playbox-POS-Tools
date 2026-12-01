@@ -1,8 +1,14 @@
 // ==UserScript==
 // @name         Playbox Odoo - 现金明细
+// @name:zh       收银｜现金存入与支出明细
+// @name:zh-CN    收银｜现金存入与支出明细
+// @name:zh-Hans  收银｜现金存入与支出明细
+// @name:es       Caja · Detalle de entradas y salidas de efectivo
+// @name:es-MX    Caja · Detalle de entradas y salidas de efectivo
+// @name:en       POS · Cash in and cash out
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.19
-// @description  按收银会话查看人工现金存入和支出明细。
+// @version      1.0.20
+// @description  按收银班次查看人工现金存入与支出明细。
 // @author       Playbox
 // @run-at       document-start
 // @match        https://*/pos/ui*
@@ -44,7 +50,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-cash")) return;
-document.documentElement?.setAttribute("data-pb-suite-cash","1.0.19");
+document.documentElement?.setAttribute("data-pb-suite-cash","1.0.20");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */

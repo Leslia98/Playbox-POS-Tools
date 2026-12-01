@@ -1,8 +1,14 @@
 // ==UserScript==
 // @name         Playbox Odoo - 配货中心 正式版
+// @name:zh       配货｜订单扫码配货
+// @name:zh-CN    配货｜订单扫码配货
+// @name:zh-Hans  配货｜订单扫码配货
+// @name:es       Surtido · Escanear pedidos
+// @name:es-MX    Surtido · Escanear pedidos
+// @name:en       Fulfillment · Scan orders
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.2.18.18
-// @description  平板横屏单行整表；付款后补开配货；已出库仅扫码核对，不重复扣库存。保留扫码提速、F3/F4及原配货流程。
+// @version      1.2.18.19
+// @description  按客户订单扫码配货、核对和补开配货单。
 // @author       Playbox
 // @run-at       document-start
 // @match        https://*/pos/ui*
@@ -49,8 +55,8 @@ else startWhenOdooReady();
 function startFulfillment() {
 const PBFUL_ENTRY_MARKER = /^\/pos\/ui(?:\/|$)/.test(location.pathname) ? "data-pb-suite-fulfillment-pos" : "data-pb-suite-fulfillment-workspace";
 if (document.documentElement?.hasAttribute(PBFUL_ENTRY_MARKER)) return;
-document.documentElement?.setAttribute(PBFUL_ENTRY_MARKER,"1.2.18.18");
-document.documentElement?.setAttribute("data-pbful-installation","unified:1.2.18.18");
+document.documentElement?.setAttribute(PBFUL_ENTRY_MARKER,"1.2.18.19");
+document.documentElement?.setAttribute("data-pbful-installation","unified:1.2.18.19");
 
 
 
@@ -1283,7 +1289,7 @@ if(document.body)pbEnsureLanguageEntry();else document.addEventListener("DOMCont
 
 (function () {
 const PBFUL_MODE = /^\/pos\/ui(?:\/|$)/.test(location.pathname) ? "desktop" : "workspace";
-const PBFUL_VERSION = "1.2.18.18";
+const PBFUL_VERSION = "1.2.18.19";
 
 (function () {
     "use strict";

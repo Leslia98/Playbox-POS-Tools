@@ -1,8 +1,14 @@
 // ==UserScript==
 // @name         Playbox Odoo - 小票与打印
+// @name:zh       收银｜小票与确认单打印
+// @name:zh-CN    收银｜小票与确认单打印
+// @name:zh-Hans  收银｜小票与确认单打印
+// @name:es       Caja · Impresión de tickets y confirmaciones
+// @name:es-MX    Caja · Impresión de tickets y confirmaciones
+// @name:en       POS · Receipts and confirmation printing
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.20
-// @description  调整 POS 小票排版，支持确认单和收款小票打印。
+// @version      1.0.21
+// @description  排版和打印收款小票、确认单。
 // @author       Playbox
 // @run-at       document-start
 // @match        https://*/pos/ui*
@@ -49,7 +55,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-receipt")) return;
-document.documentElement?.setAttribute("data-pb-suite-receipt","1.0.20");
+document.documentElement?.setAttribute("data-pb-suite-receipt","1.0.21");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */

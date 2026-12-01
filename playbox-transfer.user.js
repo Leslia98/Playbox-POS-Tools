@@ -1,8 +1,14 @@
 // ==UserScript==
 // @name         Playbox Odoo - 快捷调货
+// @name:zh       调货｜创建内部调拨单
+// @name:zh-CN    调货｜创建内部调拨单
+// @name:zh-Hans  调货｜创建内部调拨单
+// @name:es       Traspasos · Crear un traslado interno
+// @name:es-MX    Traspasos · Crear un traslado interno
+// @name:en       Transfers · Create an internal transfer
 // @namespace    playbox.internal.pos.transfer
-// @version      0.2.18
-// @description  POS 快捷调货 · Odoo 域名通用版
+// @version      0.2.19
+// @description  建内部调拨单、扫描商品和预留库存。
 // @match        https://*/pos/ui*
 // @match        https://*/odoo*
 // @match        https://*/web*
@@ -45,7 +51,7 @@ else startWhenOdooReady();
 function startPlayboxScript() {
 const KIND='transfer', GLOBAL='PBQuickTransfer';
 /* Shared source copied into each independent userscript at build time. */
-const VERSION = '0.2.18';
+const VERSION = '0.2.19';
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const idOf = value => Array.isArray(value) ? value[0] : value?.id || value || false;
 const round = (n, step = .01) => Math.round((n + Number.EPSILON) / step) * step;

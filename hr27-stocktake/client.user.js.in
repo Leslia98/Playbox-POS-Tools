@@ -1,17 +1,24 @@
 // ==UserScript==
 // @name         Playbox Odoo - HR27 盘点实时填表
+// @name:zh       盘点｜HR27 实盘同步到表格
+// @name:zh-CN    盘点｜HR27 实盘同步到表格
+// @name:zh-Hans  盘点｜HR27 实盘同步到表格
+// @name:es       Inventario · Conteos de HR27 a Google Sheets
+// @name:es-MX    Inventario · Conteos de HR27 a Google Sheets
+// @name:en       Inventory · HR27 counts to Google Sheets
 // @namespace    __PB_SCRIPT_NAMESPACE__
-// @version      1.0.2
-// @downloadURL  none
-// @updateURL    none
-// @description  HR27 库存调整确认后写入每日盘点。盘点人留给员工填写。
+// @version      1.0.3
+// @downloadURL  __PB_UPDATE_URL__
+// @updateURL    __PB_UPDATE_URL__
+// @description  将 HR27 确认后的实盘数量、盘前库存同步到本站绑定的每日盘点表。
 __PB_ODOO_MATCHES__
-// @match        https://script.google.com/macros/s/__PB_DEPLOYMENT_ID__/exec*
-// @match        https://script.google.com/macros/u/*/s/__PB_DEPLOYMENT_ID__/exec*
+// @match        https://script.google.com/macros/s/__PB_GOOGLE_MATCH__/exec*
+// @match        https://script.google.com/macros/u/*/s/__PB_GOOGLE_MATCH__/exec*
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_deleteValue
 // @grant        GM_listValues
+// @grant        GM_info
 // @grant        GM_addValueChangeListener
 // @grant        GM_registerMenuCommand
 // @grant        GM_openInTab
@@ -25,18 +32,93 @@ __PB_ODOO_MATCHES__
 
 (function () {
     'use strict';
-    const SOURCE_ORIGIN = '__PB_SOURCE_ORIGIN__';
-    const PREVIEW_ORIGIN = '__PB_PREVIEW_ORIGIN__';
-    const SITE = '__PB_SOURCE_HOST__';
-    const DEPLOYMENT = '__PB_DEPLOYMENT_ID__';
+    const preset = __PB_SITE_BINDING__;
+    const bindingKey = 'pb:hr27:binding:';
+    const legacyOrigin = 'https://playboxelectronics1.odoo.com';
+    const configDownload = 'https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-HR27-Stocktake.zip';
+    function validBinding(b) {
+        function validOrigin(origin) {
+            if (typeof origin !== 'string') return false;
+            try {
+                const url = new URL(origin);
+                return url.protocol === 'https:' && url.origin === origin && !url.hostname.includes('*') &&
+                    !['script.google.com','docs.google.com'].includes(url.hostname);
+            } catch { return false; }
+        }
+        const id = value => typeof value === 'string' && /^[\w-]+$/.test(value);
+        return b && validOrigin(b.source) && (b.preview === '' || validOrigin(b.preview) && b.preview !== b.source) &&
+            id(b.sheet) && id(b.deployment) && Number.isSafeInteger(b.tab) && b.tab >= 0;
+    }
+    function bindings() {
+        return GM_listValues().filter(k => k.startsWith(bindingKey)).map(k => GM_getValue(k)).filter(validBinding);
+    }
+    function saveBinding(b) {
+        if (!validBinding(b)) throw Error('绑定资料格式无效。请从 HR27 配置工具重新复制。');
+        for (const other of bindings()) {
+            if (other.source === b.source) {
+                if (other.deployment === b.deployment && other.sheet === b.sheet && other.tab === b.tab && other.preview === b.preview) return;
+                throw Error('本站已有盘点表绑定。请核对原配置，以免把待同步记录转入另一张表。');
+            }
+            if ((other.sheet === b.sheet && other.tab === b.tab) || other.deployment === b.deployment || other.source === b.preview ||
+                other.preview && (other.preview === b.source || other.preview === b.preview))
+                throw Error('此站点或 Google 接收端已经绑定到其他站点。');
+        }
+        GM_setValue(bindingKey + b.source, b);
+    }
+    function offerSetup(attempt = 0) {
+        const asset = document.querySelector('script[src*="/web/assets/"][src*="web.assets_web"]');
+        const nativeRuntime = typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.odoo?.define === 'function';
+        if (!document.body?.classList.contains('o_web_client') || !(asset || nativeRuntime)) {
+            if (attempt < 120 && (asset || nativeRuntime || document.readyState !== 'complete'))
+                setTimeout(() => offerSetup(attempt + 1), 500);
+            return;
+        }
+        GM_registerMenuCommand('HR27 · 绑定本站盘点表', () => {
+            const raw = window.prompt('从 HR27 配置工具的「显示绑定资料」复制内容，粘贴到这里。');
+            if (!raw) return;
+            try {
+                const b = JSON.parse(raw);
+                if (!validBinding(b) || b.source !== location.origin) throw Error('绑定资料中的正式站与当前 Odoo 站点不一致。');
+                saveBinding(b);
+                window.alert('已保存本站盘点表。刷新 Odoo 后开始同步。');
+            } catch (err) { window.alert(err instanceof SyntaxError ? '请粘贴配置工具生成的完整绑定资料。' : err.message); }
+        });
+        GM_registerMenuCommand('HR27 · 下载盘点配置工具', () => GM_openInTab(configDownload,{active:true,insert:true}));
+    }
+    function resolveBinding() {
+        if (window.top !== window.self || location.protocol !== 'https:') return;
+        const google = location.hostname === 'script.google.com';
+        const receiverRoute = google && location.pathname.match(/^\/macros\/(?:u\/\d+\/)?s\/([\w-]+)\/exec\/?$/);
+        const backend = !google && /^\/(?:odoo|web)(?:\/|$)/.test(location.pathname) &&
+            !/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname);
+        if (!backend && !receiverRoute) return;
+        const here = b => receiverRoute ? b.deployment === receiverRoute[1] : b.source === location.origin || b.preview === location.origin;
+        if (validBinding(preset) && here(preset) && !GM_getValue(bindingKey + preset.source)) saveBinding(preset);
+        const direct = backend && GM_getValue(bindingKey + location.origin);
+        const active = validBinding(direct) && direct.source === location.origin ? direct : bindings().find(here);
+        if (!active && backend) {
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => offerSetup(), {once:true});
+            else offerSetup();
+        }
+        return active;
+    }
+    const binding = typeof window === 'undefined' ? preset || {source:legacyOrigin} : resolveBinding();
+    if (!binding) return;
+    // Earlier per-site installations used their own extension namespace and unprefixed queues.
+    const legacyNamespace = 'playbox.hr27.stocktake/' + encodeURIComponent(new URL(binding.source).host);
+    const usesOldQueue = binding.source === legacyOrigin || (typeof GM_info !== 'undefined' && GM_info.script?.namespace === legacyNamespace);
+    const statePrefix = usesOldQueue ? '' : 'site:' + binding.source + ':';
+    const PREVIEW_ORIGIN = binding.preview;
+    const SITE = new URL(binding.source).host;
+    const DEPLOYMENT = binding.deployment;
     const RECEIVER = 'https://script.google.com/macros/s/' + DEPLOYMENT + '/exec';
-    const SHEET = '__PB_SHEET_ID__';
+    const SHEET = binding.sheet;
     const CHANNEL = 'playbox.hr27.stocktake.v1';
     const PAGE = 100;
-    const get = (k, fallback) => GM_getValue(k, fallback);
-    const put = (k, v) => GM_setValue(k, v);
-    const forget = k => GM_deleteValue(k);
-    const keys = prefix => GM_listValues().filter(k => k.startsWith(prefix));
+    const get = (k, fallback) => GM_getValue(statePrefix + k, fallback);
+    const put = (k, v) => GM_setValue(statePrefix + k, v);
+    const forget = k => GM_deleteValue(statePrefix + k);
+    const keys = prefix => GM_listValues().filter(k => k.startsWith(statePrefix + prefix)).map(k => k.slice(statePrefix.length));
     const rel = v => Array.isArray(v) ? v[0] : v || false;
     const identity = line => String(line.id);
     const sqlTime = t => new Date(t).toISOString().slice(0, 19).replace('T', ' ');
@@ -104,14 +186,8 @@ __PB_ODOO_MATCHES__
         module.exports = {computed, localDay, signed, scopeOf, relevant, isReversal, committedDomain};
         return;
     }
-    if (window.top !== window.self) return;
-    if (location.hostname === 'script.google.com') {
-        if (location.pathname.split('/').slice(-2).join('/') === DEPLOYMENT + '/exec') googleTab();
-        return;
-    }
-    if (/^\/(?:odoo|web)(?:\/|$)/.test(location.pathname) &&
-        !/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|image|content|static)(?:\/|$)/.test(location.pathname) &&
-        (location.origin === SOURCE_ORIGIN || location.origin === PREVIEW_ORIGIN)) odooTab();
+    if (location.hostname === 'script.google.com') googleTab();
+    else odooTab();
 
     function confirmRow(event, row, via) {
         if (!get('done:' + event.id)) {
@@ -133,7 +209,7 @@ __PB_ODOO_MATCHES__
                     let reply;
                     try { reply = JSON.parse(response.responseText); } catch { /* Google may return a sign-in page. */ }
                     if (response.status !== 200 || reply?.nonce !== nonce || reply.channel !== CHANNEL ||
-                        reply.sheet !== SHEET || reply.tab !== __PB_TAB_ID__) {
+                        reply.sheet !== SHEET || reply.tab !== binding.tab) {
                         fail('未收到 Google 后台确认，请检查当前浏览器的 Google 登录');
                     } else if (!reply.ok) {
                         const error = new Error(String(reply.message || '表格正在核对').slice(0, 240));
@@ -195,7 +271,7 @@ __PB_ODOO_MATCHES__
             pending = null;
             pump();
         });
-        GM_addValueChangeListener('wake', pump);
+        GM_addValueChangeListener(statePrefix + 'wake', pump);
         setInterval(pump, 8000);
     }
 
@@ -504,7 +580,7 @@ __PB_ODOO_MATCHES__
             schedule(0);void kickDelivery();
         });
         if (!qa) GM_registerMenuCommand('HR27 · 打开表格接收页',()=>openReceiver(true));
-        GM_addValueChangeListener('lastAck', showProgress);
+        GM_addValueChangeListener(statePrefix + 'lastAck', showProgress);
         addEventListener('online',()=>{schedule(0);void kickDelivery();});
         addEventListener('pageshow',()=>schedule(100));
         document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule(100);});

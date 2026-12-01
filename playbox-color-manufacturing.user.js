@@ -1,8 +1,14 @@
 // ==UserScript==
 // @name         Playbox Odoo - 拆色与制造
+// @name:zh       库存｜按颜色拆分制造单
+// @name:zh-CN    库存｜按颜色拆分制造单
+// @name:zh-Hans  库存｜按颜色拆分制造单
+// @name:es       Inventario · Órdenes de fabricación por color
+// @name:es-MX    Inventario · Órdenes de fabricación por color
+// @name:en       Inventory · Manufacturing orders by color
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.19
-// @description  按已完成调拨拆分颜色，核对可用库存与已建制造单。
+// @version      1.0.20
+// @description  按已完成的调拨拆分颜色，核对库存并创建制造单。
 // @author       Playbox
 // @run-at       document-start
 // @match        https://*/odoo*
@@ -44,7 +50,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-color")) return;
-document.documentElement?.setAttribute("data-pb-suite-color","1.0.19");
+document.documentElement?.setAttribute("data-pb-suite-color","1.0.20");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -230,7 +236,7 @@ function pbUpdateTextInPlace(current, translated) {
     if (window.__PB_COLOR_SPLIT_V1__) return;
     window.__PB_COLOR_SPLIT_V1__ = true;
 
-    const VERSION = "1.0.19";
+    const VERSION = "1.0.20";
     const ORIGIN_PREFIX = "PB-COLOR-SPLIT";
     const DEFAULT_COLOR_NAMES = new Set(["默认色", "DEFAULT", "COLOR PREDETERMINADO", "PREDETERMINADO", "通用 GENERAL", "通用", "GENERAL"]);
     const state = { open: false, busy: false, allPickings: [], pickings: [], picking: null, groups: [], result: null, error: "", lang: "zh", listQuery: "", pickingFilter: "actionable", listLoadedAt: 0 };

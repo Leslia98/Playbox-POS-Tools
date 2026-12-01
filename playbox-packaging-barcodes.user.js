@@ -1,8 +1,14 @@
 // ==UserScript==
 // @name         Playbox Odoo - 包装条码与单位
+// @name:zh       收银｜小盒码与包装换算
+// @name:zh-CN    收银｜小盒码与包装换算
+// @name:zh-Hans  收银｜小盒码与包装换算
+// @name:es       Caja · Códigos de caja y unidades por empaque
+// @name:es-MX    Caja · Códigos de caja y unidades por empaque
+// @name:en       POS · Box barcodes and pack quantities
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.23
-// @description  包装条码与单位；修复启动连接与恢复提示重复读取，保留原数量和扫码保护。
+// @version      1.0.24
+// @description  扫描小盒条码并换算件数，维护小盒码对应表。
 // @author       Playbox
 // @run-at       document-start
 // @match        https://*/pos/ui*
@@ -50,7 +56,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-packaging")) return;
-document.documentElement?.setAttribute("data-pb-suite-packaging","1.0.23");
+document.documentElement?.setAttribute("data-pb-suite-packaging","1.0.24");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -378,7 +384,7 @@ const pbBarcodeCacheBackup = {"mappings": [{"id": "remote:16974368778592", "name
 (function () {
     "use strict";
 
-    const SCRIPT_VERSION = "1.0.23";
+    const SCRIPT_VERSION = "1.0.24";
     const DEBUG_ENABLED = false;
     const DEBUG_PREFIX = "PB盒码调试";
     const STORAGE_KEY = "pb_odoo_pos_box_barcode_mappings_v2";
@@ -4140,7 +4146,7 @@ const window = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis.w
 (function () {
     'use strict';
     if (window.PBCartUnit) return;
-    const VERSION = "1.0.23";
+    const VERSION = "1.0.24";
     // Existing Playbox launchers use 2147483000; keep this dialog and its errors above that fixed layer.
     const LAYERS = { modal: 2147483200, message: 2147483210 };
     const LANGUAGE_KEY = 'pb-cart-unit-language:' + location.host;

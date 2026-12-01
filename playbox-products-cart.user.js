@@ -1,8 +1,14 @@
 // ==UserScript==
 // @name         Playbox Odoo - 商品与购物车
+// @name:zh       收银｜购物车分组与商品库存
+// @name:zh-CN    收银｜购物车分组与商品库存
+// @name:zh-Hans  收银｜购物车分组与商品库存
+// @name:es       Caja · Carrito por grupos y existencias
+// @name:es-MX    Caja · Carrito por grupos y existencias
+// @name:en       POS · Grouped cart and product stock
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.19
-// @description  在购物车中分组显示商品、单位和库存。
+// @version      1.0.20
+// @description  分组查看购物车里的商品、单位和库存。
 // @author       Playbox
 // @run-at       document-start
 // @match        https://*/pos/ui*
@@ -44,7 +50,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-cart")) return;
-document.documentElement?.setAttribute("data-pb-suite-cart","1.0.19");
+document.documentElement?.setAttribute("data-pb-suite-cart","1.0.20");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */

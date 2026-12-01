@@ -1,8 +1,14 @@
 // ==UserScript==
 // @name         Playbox Odoo - 历史库存查询
+// @name:zh       库存｜按日期查历史库存
+// @name:zh-CN    库存｜按日期查历史库存
+// @name:zh-Hans  库存｜按日期查历史库存
+// @name:es       Inventario · Existencias por fecha
+// @name:es-MX    Inventario · Existencias por fecha
+// @name:en       Inventory · Stock by date
 // @namespace    playbox.stock.history
-// @version      1.0.29
-// @description  修复滚动时数字透过表头；历史列采用原生表格单元格与间距，保留原版数字字体配色。
+// @version      1.0.30
+// @description  在后台查看商品指定日期的历史库存。
 // @author       Playbox
 // @license      MIT
 // @match        https://*/odoo*
@@ -47,7 +53,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
     if(document.documentElement.hasAttribute('pb-addon-history-instance'))return;
-    document.documentElement.setAttribute('pb-addon-history-instance','1.0.29');
+    document.documentElement.setAttribute('pb-addon-history-instance','1.0.30');
     const PBAddonCore119 = (function(){const module={exports:{}};
 /* New modules only. No writes to any of the nine 1.0.17 modules. */
 (function (root, factory) {
@@ -279,7 +285,7 @@ return module.exports;})();
 return module.exports;})();
 /* The builder embeds this inside each new module, after core.cjs and the unchanged language helper. */
 const Core = PBAddonCore119;
-const VERSION = '1.0.29';
+const VERSION = '1.0.30';
 const mod = name => window.odoo?.loader?.modules?.get(name);
 const services = () => window.odoo?.__WOWL_DEBUG__?.root?.env?.services;
 const plain = x => JSON.parse(JSON.stringify(x));

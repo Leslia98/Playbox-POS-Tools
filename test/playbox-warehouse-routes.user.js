@@ -1,8 +1,14 @@
 // ==UserScript==
 // @name         Playbox Odoo - 仓库路线与收藏
+// @name:zh       调货｜仓库路线与收藏
+// @name:zh-CN    调货｜仓库路线与收藏
+// @name:zh-Hans  调货｜仓库路线与收藏
+// @name:es       Traspasos · Rutas y favoritos
+// @name:es-MX    Traspasos · Rutas y favoritos
+// @name:en       Transfers · Routes and favorites
 // @namespace    playbox.internal.transfer
-// @version      1.0.25
-// @description  恢复原版路线界面与尺寸，保留新版路线保护和收藏逻辑。
+// @version      1.0.26
+// @description  在后台选择常用调拨路线并保存收藏。
 // @author       Playbox
 // @match        https://*/odoo*
 // @match        https://*/web*
@@ -46,7 +52,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
     if(document.documentElement.hasAttribute('pb-addon-routes-instance'))return;
-    document.documentElement.setAttribute('pb-addon-routes-instance','1.0.25');
+    document.documentElement.setAttribute('pb-addon-routes-instance','1.0.26');
     const PBAddonCore119 = (function(){const module={exports:{}};
 /* New modules only. No writes to any of the nine 1.0.17 modules. */
 (function (root, factory) {
@@ -278,7 +284,7 @@ return module.exports;})();
 return module.exports;})();
 /* The builder embeds this inside each new module, after core.cjs and the unchanged language helper. */
 const Core = PBAddonCore119;
-const VERSION = '1.0.25';
+const VERSION = '1.0.26';
 const mod = name => window.odoo?.loader?.modules?.get(name);
 const services = () => window.odoo?.__WOWL_DEBUG__?.root?.env?.services;
 const plain = x => JSON.parse(JSON.stringify(x));

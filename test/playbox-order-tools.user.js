@@ -1,8 +1,14 @@
 // ==UserScript==
 // @name         Playbox Odoo - 订单工具
+// @name:zh       收银｜复制已付款订单与退款
+// @name:zh-CN    收银｜复制已付款订单与退款
+// @name:zh-Hans  收银｜复制已付款订单与退款
+// @name:es       Caja · Copiar pedidos pagados y reembolsar
+// @name:es-MX    Caja · Copiar pedidos pagados y reembolsar
+// @name:en       POS · Copy paid orders and issue refunds
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.20
-// @description  支持整单退款、复制已付款订单和恢复未完成的复制操作。
+// @version      1.0.21
+// @description  复制已付款订单、办理整单退款。
 // @author       Playbox
 // @run-at       document-start
 // @match        https://*/pos/ui*
@@ -44,7 +50,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-orders")) return;
-document.documentElement?.setAttribute("data-pb-suite-orders","1.0.20");
+document.documentElement?.setAttribute("data-pb-suite-orders","1.0.21");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */

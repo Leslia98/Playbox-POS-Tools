@@ -1,8 +1,14 @@
 // ==UserScript==
 // @name         Playbox Odoo - 优惠
+// @name:zh       收银｜商品百分比折扣
+// @name:zh-CN    收银｜商品百分比折扣
+// @name:zh-Hans  收银｜商品百分比折扣
+// @name:es       Caja · Descuento por producto
+// @name:es-MX    Caja · Descuento por producto
+// @name:en       POS · Product percentage discounts
 // @namespace    playbox.internal.pos.discount
-// @version      0.2.13
-// @description  POS 商品百分比优惠 · 保留原商品行与数量
+// @version      0.2.14
+// @description  按百分比给商品打折，保留原商品行和数量。
 // @match        https://*/pos/ui*
 // @noframes
 // @run-at       document-idle
@@ -43,7 +49,7 @@ else startWhenOdooReady();
 function startPlayboxScript() {
 const KIND='discount', GLOBAL='PBDiscount';
 /* Shared source copied into each independent userscript at build time. */
-const VERSION = '0.2.13';
+const VERSION = '0.2.14';
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const idOf = value => Array.isArray(value) ? value[0] : value?.id || value || false;
 const round = (n, step = .01) => Math.round((n + Number.EPSILON) / step) * step;

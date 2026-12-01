@@ -1,8 +1,14 @@
 // ==UserScript==
 // @name         Playbox Odoo - 界面与快捷操作
+// @name:zh       收银｜切单与付款快捷键
+// @name:zh-CN    收银｜切单与付款快捷键
+// @name:zh-Hans  收银｜切单与付款快捷键
+// @name:es       Caja · Atajos para pedidos y cobros
+// @name:es-MX    Caja · Atajos para pedidos y cobros
+// @name:en       POS · Order and payment shortcuts
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.23
-// @description  POS 键盘快捷操作和购物车件数显示。左右切换已有订单，上下选择数量和价格，支持中文和西语。
+// @version      1.0.24
+// @description  使用方向键切单、切换数量与价格，使用回车验证付款。
 // @author       Playbox
 // @run-at       document-start
 // @match        https://*/pos/ui*
@@ -52,7 +58,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-ui")) return;
-document.documentElement?.setAttribute("data-pb-suite-ui","1.0.23");
+document.documentElement?.setAttribute("data-pb-suite-ui","1.0.24");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */

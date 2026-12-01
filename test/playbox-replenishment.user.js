@@ -1,8 +1,14 @@
 // ==UserScript==
 // @name         Playbox Odoo - 补货提醒
+// @name:zh       补货｜缺货提醒与货源
+// @name:zh-CN    补货｜缺货提醒与货源
+// @name:zh-Hans  补货｜缺货提醒与货源
+// @name:es       Resurtido · Faltantes y almacenes de origen
+// @name:es-MX    Resurtido · Faltantes y almacenes de origen
+// @name:en       Replenishment · Shortages and sources
 // @namespace    playbox.odoo.replenishment
-// @version      0.1.30
-// @description  选中商品低库存提醒、门店和货源设置、共享门槛与本机显示开关；不创建调拨采购。
+// @version      0.1.31
+// @description  按门店缺货和货源优先级查看补货建议。
 // @match        https://*/pos/ui*
 // @match        https://*/odoo*
 // @match        https://*/web*
@@ -896,7 +902,7 @@ function mountWindowSize(panel, header) {
         return controls;
     }
 
-    const VERSION='0.1.30',PAGE=typeof unsafeWindow==='undefined'?window:unsafeWindow;
+    const VERSION='0.1.31',PAGE=typeof unsafeWindow==='undefined'?window:unsafeWindow;
     if(PAGE.PBReplenishment)return;
     const prefKey='pb-replenishment:display:v1',languageKey='pb-suite:language:v1';
     const targetKey='pb-replenishment:target:v1';let targetPrefs={},scopeEpoch=0,warehouseEditor=null;

@@ -20,14 +20,14 @@
 | [收银｜小票与确认单打印](./playbox-receipt-printing.user.js) | 小票与打印 | 1.0.21 |
 | [收银｜现金存入与支出明细](./playbox-cash-details.user.js) | 现金明细 | 1.0.20 |
 | [收银｜切单与付款快捷键](./playbox-ui-shortcuts.user.js) | 界面与快捷操作 | 1.0.24 |
-| [收银｜订单同步到后台、复制与退款](./playbox-order-tools.user.js) | 订单工具 | 1.0.22 |
+| [收银｜订单同步到后台、复制与退款](./playbox-order-tools.user.js) | 订单工具 | 1.0.25 |
 | [盘点｜HR27 实盘同步到表格](./playbox-hr27-stocktake.user.js) | HR27 盘点实时填表 | 1.0.3 |
 
 HR27 盘点在每个站点单独绑定表格。首次为一个站点配置时，请打开完整包里的 HR27 配置工具。只有已绑定的正式站会写入指定的表格，另设的测试站只预览。[HR27 配置和旧版升级说明](./hr27-stocktake/README.md)
 
 按需下载也可选择[配货、补货和内部调拨三件包](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-Inventory-Tools.zip)、[百分比折扣和内部调拨两件包](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-POS-Tools.zip)或[独立 HR27 配置工具](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-HR27-Stocktake.zip)。
 
-在 POS 商品页，按 F11 将当前订单同步为后台销售单。订单工具还支持复制已付款订单和整单退款。
+在 POS 商品页按 F11，可以把当前购物车同步为后台报价单，再在原购物车收款。新建或覆盖报价单时使用当前门店的仓库。已选客户时沿用该客户，未选时使用当前数据库的客户编号 53（Playbox 的 MAYOREO）。订单工具也支持复制已付款订单和整单退款。
 
 配货支持单件码和小盒码。POS 商品页可用 ← → 切换已有订单，选中商品后用 ↑ ↓ 切换数量（Cant.）和价格（Precio）。
 

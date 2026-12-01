@@ -1,0 +1,63 @@
+name: Publish F11 order sync 1.0.25
+"on":
+  push:
+    branches: ['publish/order-tools-1.0.25']
+    paths: ['.github/workflows/publish-order-tools-1025.yml', 'release-inputs/**']
+permissions:
+  contents: write
+concurrency: publish-playbox-order-tools-1025
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_REPO: Leslia98/Playbox-POS-Tools
+      TAG: order-tools-1.0.25
+      BASE: 8977c635f71f1a7cd18e2d9448ca6623eb57396f
+      REV: e8d41af2f6764a1247079e50c51884af66508654
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: publication
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REV }}
+          fetch-depth: 0
+          path: suite
+      - name: Check the release source and build all downloads
+        run: |
+          test "$(git -C suite rev-parse HEAD)" = "$REV"
+          test "$(git -C suite rev-parse HEAD^)" = "$BASE"
+          test "$(git -C suite rev-parse HEAD:playbox-order-tools.user.js)" = 457a66ea6776728fd04f51ff32928c418d48bd99
+          node publication/release-inputs/qa.cjs suite
+          python3 suite/tools/package-suite.py assets
+      - name: Upload the draft, promote the release source and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main_revision() { git -C suite ls-remote --exit-code origin refs/heads/main | cut -f1; }
+          main=$(main_revision)
+          test "$main" = "$BASE" || test "$main" = "$REV"
+          if existing=$(gh release view "$TAG" --json isDraft,targetCommitish 2>/dev/null); then
+            test "$(jq -r .targetCommitish <<< "$existing")" = "$REV"
+            if test "$(jq -r .isDraft <<< "$existing")" = false; then
+              test "$main" = "$REV"
+              test "$(gh release view "$TAG" --json assets --jq '.assets | length')" -eq 20
+              exit 0
+            fi
+          else
+            existing_tag=$(git -C suite ls-remote origin "refs/tags/$TAG")
+            test -z "$existing_tag" || test "$(cut -f1 <<< "$existing_tag")" = "$REV"
+            gh release create "$TAG" --draft --target "$REV" --title 'Playbox Odoo · F11 订单同步与门店仓库 1.0.25' --notes-file publication/release-inputs/notes.md
+          fi
+          python3 publication/release-inputs/upload.py assets "$TAG"
+          test "$(gh release view "$TAG" --json assets --jq '.assets | length')" -eq 20
+          main=$(main_revision)
+          if test "$main" = "$BASE"; then
+            git -C suite push origin "$REV:refs/heads/main"
+          else
+            test "$main" = "$REV"
+          fi
+          test "$(main_revision)" = "$REV"
+          gh release edit "$TAG" --draft=false --latest

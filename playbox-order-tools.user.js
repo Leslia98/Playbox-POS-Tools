@@ -1,14 +1,14 @@
 // ==UserScript==
 // @name         Playbox Odoo - 订单工具
-// @name:zh       收银｜复制已付款订单与退款
-// @name:zh-CN    收银｜复制已付款订单与退款
-// @name:zh-Hans  收银｜复制已付款订单与退款
-// @name:es       Caja · Copiar pedidos pagados y reembolsar
-// @name:es-MX    Caja · Copiar pedidos pagados y reembolsar
-// @name:en       POS · Copy paid orders and issue refunds
+// @name:zh       收银｜订单同步到后台、复制与退款
+// @name:zh-CN    收银｜订单同步到后台、复制与退款
+// @name:zh-Hans  收银｜订单同步到后台、复制与退款
+// @name:es       Caja · Sincronizar con Ventas, copiar y reembolsar
+// @name:es-MX    Caja · Sincronizar con Ventas, copiar y reembolsar
+// @name:en       POS · Sync orders to Sales, copy and refund
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.21
-// @description  复制已付款订单、办理整单退款。
+// @version      1.0.22
+// @description  按 F11 将当前 POS 订单同步到后台销售单，支持复制已付款订单和整单退款。
 // @author       Playbox
 // @run-at       document-start
 // @match        https://*/pos/ui*
@@ -50,7 +50,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-orders")) return;
-document.documentElement?.setAttribute("data-pb-suite-orders","1.0.21");
+document.documentElement?.setAttribute("data-pb-suite-orders","1.0.22");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */

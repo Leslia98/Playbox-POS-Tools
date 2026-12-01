@@ -7,8 +7,8 @@
 // @name:es-MX    Inventario · Existencias por fecha
 // @name:en       Inventory · Stock by date
 // @namespace    playbox.stock.history
-// @version      1.0.30
-// @description  在后台查看商品指定日期的历史库存。
+// @version      1.0.31
+// @description  在后台查询历史库存，或按需求补填未完成交货和内部调拨单的数量。
 // @author       Playbox
 // @license      MIT
 // @match        https://*/odoo*
@@ -53,7 +53,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
     if(document.documentElement.hasAttribute('pb-addon-history-instance'))return;
-    document.documentElement.setAttribute('pb-addon-history-instance','1.0.30');
+    document.documentElement.setAttribute('pb-addon-history-instance','1.0.31');
     const PBAddonCore119 = (function(){const module={exports:{}};
 /* New modules only. No writes to any of the nine 1.0.17 modules. */
 (function (root, factory) {
@@ -285,7 +285,7 @@ return module.exports;})();
 return module.exports;})();
 /* The builder embeds this inside each new module, after core.cjs and the unchanged language helper. */
 const Core = PBAddonCore119;
-const VERSION = '1.0.30';
+const VERSION = '1.0.31';
 const mod = name => window.odoo?.loader?.modules?.get(name);
 const services = () => window.odoo?.__WOWL_DEBUG__?.root?.env?.services;
 const plain = x => JSON.parse(JSON.stringify(x));
@@ -493,6 +493,7 @@ const store=new Core.Store(localStorage,()=>notice('storage'));
 const language=PBLanguage.create({storage:localStorage,bus:window,eventFactory:(name,detail)=>new CustomEvent(name,{detail})});
 const t=key=>DICT[key]?.[language.get()==='es-MX'?1:0]||DICT.notAvailable[language.get()==='es-MX'?1:0];
 const rpc=createRPC(),cache=new Core.Cache();
+const pendingMoveFill = createPendingMoveFill();
 let controller=null,controllerAction=null,panel=null,output=null,statusEl=null,basisEl=null,viewKey='',epoch=0,preparing=false,dragCleanup=null,renderFrame=null;
 let prefs=null,prefKey='',scopeSelection={mode:'follow'},fixedUTC=null,metadata=[],items=[],lastError='',persistDisabled=false,issueIndex=0;
 let resolvedAutoScope=null;
@@ -750,6 +751,217 @@ async function locationDialog(queryAfter=false){
 }
 function showIssues(){const bad=items.filter(i=>i.reason||i.error||i.result?.data.hand<0);const box=element('div');box.append(element('h3',t('issues')));for(const item of bad)box.append(actionButton((item.product?.display_name||'#'+item.id)+' · '+t(item.reason||item.error||'negative'),()=>detail(item)));if(!bad.length)box.append(element('p',t('empty')));historyDialog(box,t('close'));}
 function setFixed(input,value){const DateTime=window.luxon?.DateTime;if(!DateTime){notice('api');return;}const dt=DateTime.fromISO(value,{zone:environment().tz});if(!dt.isValid){notice('invalidTime');return;}fixedUTC=dt.toUTC().toFormat('yyyy-MM-dd HH:mm:ss');input.value=dt.toFormat("yyyy-MM-dd'T'HH:mm:ss");invalidate();}
+function createPendingMoveFill() {
+    const sites = ['PB12','PB14','HR27','HR31','PEDIDO 31','BODEGA 12','BODEGA 27','BODEGA 31','BODEGA CUBA 63'];
+    const states = ['waiting','confirmed','partially_available','assigned'];
+    const fields = ['id','picking_id','product_id','product_uom','product_uom_qty','quantity','location_dest_id','write_date'];
+    const say = (zh,es) => language.get() === 'es-MX' ? es : zh;
+    const title = () => say('挂单补数量','Completar cantidades pendientes');
+    let launcher, opened;
+    function view() {
+        const action = services()?.action?.currentController;
+        const model = action?.action?.res_model;
+        if (model !== 'stock.quant' && model !== 'stock.move') return null;
+        const list = document.querySelector('.o_action_manager .o_list_view');
+        if (!list || (model === 'stock.quant' && !list.querySelector('th[data-name="inventory_quantity"]'))) return null;
+        return {action,model,list};
+    }
+    function updateButton() {
+        const host = view()?.list.querySelector('.o_control_panel_breadcrumbs');
+        if (!host) { launcher?.remove(); return; }
+        if (!launcher) {
+            launcher = actionButton(title(), () => open().catch(error => {
+                services()?.notification?.add(error.data?.message || error.message, {type:'warning'});
+            }));
+            launcher.className = 'btn btn-secondary text-nowrap'; launcher.dataset.pbPendingMoves = '';
+        }
+        if (launcher.textContent !== title()) launcher.textContent = title();
+        if (launcher.parentElement !== host) host.append(launcher);
+    }
+    function moveScope(root) {
+        const domain = plain(root.domain);
+        const selected = root.isDomainSelected ? [] : root.selection.map(r => r.resId);
+        if (selected.some(id => !Core.id(id))) throw Error(say('请先保存列表里的修改。','Guarda primero los cambios en la lista.'));
+        return selected.length ? [...domain,['id','in',selected]] : domain;
+    }
+    function eligibility(locationId,companies) {
+        return [
+            ['location_id','=',locationId],['company_id','in',companies],
+            ['state','in',states],['picking_id.state','in',states],['picking_code','in',['outgoing','internal']],
+            ['location_dest_id','!=',locationId],['is_inventory','=',false],['scrap_id','=',false],
+            ['product_uom_qty','>',0],['picked','=',false],['product_id.tracking','=','none'],
+        ];
+    }
+    async function open() {
+        if (opened?.isConnected) { opened.focus(); return; }
+        const v = view();
+        if (!v) return;
+        const controller = v.model === 'stock.move' ? currentController() : findController(v.model,'list');
+        if (v.model === 'stock.move' && !controller) throw Error(t('context'));
+        if (controller?.editedRecord || controller?.model.root.editedRecord) {
+            throw Error(say('请先保存或放弃正在编辑的行。','Guarda o descarta primero la línea que estás editando.'));
+        }
+        const env = environment(), identity = environmentKey(), orm = services().orm;
+        const root = controller?.model.root;
+        const scope = v.model === 'stock.move' ? moveScope(root) : [];
+        const scopeKey = JSON.stringify(scope);
+        const context = {...env.context};
+        const sameView = () => view()?.action === v.action && identity === environmentKey()
+            && (v.model !== 'stock.move' || JSON.stringify(moveScope(controller.model.root)) === scopeKey);
+        const box = element('div');
+        addStyle();
+        const d = historyDialog(box,t('close')); opened = d;
+        d.setAttribute('aria-label',title()); d.style.width = 'min(850px,94vw)';
+        const status = element('p','',{role:'status','aria-live':'polite'});
+        const select = element('select',null,{'aria-label':say('来源库位','Ubicación de origen'),className:'form-select w-auto'});
+        select.append(element('option',say('选择来源库位','Elige la ubicación de origen'),{value:''}));
+        const help = v.model === 'stock.move'
+            ? say('沿用当前列表的筛选和勾选。','Se respetan los filtros y la selección de la lista.')
+            : say('按来源库位查找待交货和待调出的商品。','Busca entregas y traslados pendientes por ubicación de origen.');
+        box.append(element('h3',title()),select,element('p',help+' '+say('只选已实际拿走的货。已拣货、批次或序列号商品请在原单核对。','Elige solo mercancía que ya salió. Revisa las líneas recogidas y los lotes o series en su documento.')),status);
+        const grid = element('div'), controls = element('div',null,{className:'d-flex flex-wrap gap-2 align-items-center mb-2'});
+        box.append(grid,controls);
+        const close = d.lastElementChild;
+        const round = mod('@web/core/utils/numbers')?.roundDecimals;
+        let digits, rows = [], selected = new Set(), site = 0, seq = 0, page = 0, saving = false;
+        const pageSize = 40;
+        const check = () => {
+            if (!d.open || !sameView()) throw Error(say('页面或筛选已变化，请重新打开。','La vista o sus filtros cambiaron. Vuelve a abrir la ventana.'));
+        };
+        const short = row => Number.isFinite(row.quantity) && Number.isFinite(row.product_uom_qty)
+            && round(row.quantity,digits) < round(row.product_uom_qty,digits);
+        const domain = () => [...scope,...eligibility(site,env.companies)];
+        const searchRows = ids => orm.searchRead('stock.move',[...domain(),['id','in',ids]],fields,{context,limit:ids.length,order:'id'});
+        const errorText = error => error?.data?.message || error?.message || t('network');
+        const name = row => relationName(row.picking_id)+' · '+relationName(row.product_id);
+        function draw() {
+            grid.replaceChildren(); controls.replaceChildren();
+            if (!rows.length) return;
+            const table = element('table',null,{className:'table table-sm align-middle'}), head = table.createTHead().insertRow(), body = table.createTBody();
+            for (const label of ['',say('单据','Documento'),t('product'),say('原单数量','Cantidad actual'),say('需求','Demanda'),say('单位','Unidad')]) head.append(element('th',label,{scope:'col'}));
+            const checked = actionButton('',() => confirmRows(rows.filter(row => selected.has(row.id))));
+            const updateCount = () => {
+                checked.textContent = say('填入勾选','Completar selección')+' ('+selected.size+')';
+                checked.disabled = !selected.size;
+            };
+            for (const row of rows.slice(page*pageSize,(page+1)*pageSize)) {
+                const tr = body.insertRow(), cb = element('input',null,{type:'checkbox','aria-label':name(row)});
+                cb.checked = selected.has(row.id);
+                cb.onchange = () => { if (cb.checked) selected.add(row.id); else selected.delete(row.id); updateCount(); };
+                tr.insertCell().append(cb);
+                for (const value of [relationName(row.picking_id),relationName(row.product_id),row.quantity,row.product_uom_qty,relationName(row.product_uom)]) tr.insertCell().textContent = value;
+            }
+            const scroll = element('div',null,{className:'table-responsive'}); scroll.style.maxHeight='48vh'; scroll.append(table); grid.append(scroll);
+            if (rows.length > pageSize) {
+                const back = actionButton('‹',() => { page--; draw(); }), next = actionButton('›',() => { page++; draw(); });
+                back.disabled = page === 0; next.disabled = (page+1)*pageSize >= rows.length;
+                back.setAttribute('aria-label',say('上一页','Anterior')); next.setAttribute('aria-label',say('下一页','Siguiente'));
+                controls.append(back,element('span',(page+1)+' / '+Math.ceil(rows.length/pageSize)),next);
+            }
+            updateCount(); checked.className = 'btn btn-primary';
+            controls.append(checked,actionButton(say('全部填入','Completar todas')+' ('+rows.length+')',() => confirmRows(rows)));
+        }
+        async function loadRows(message='') {
+            const request = ++seq;
+            site = Number(select.value); rows = []; selected.clear(); page = 0; draw();
+            status.textContent = message;
+            if (!site) return;
+            status.textContent = message || say('正在查找挂单…','Buscando movimientos pendientes…');
+            const valid = () => request === seq && d.open && sameView();
+            try {
+                check();
+                const ids = await orm.search('stock.move',domain(),{context,order:'id'});
+                const found = [];
+                for (let offset=0; offset<ids.length; offset+=250) {
+                    if (!valid()) return;
+                    const batch = await searchRows(ids.slice(offset,offset+250));
+                    found.push(...batch.filter(short));
+                }
+                if (!valid()) return;
+                rows = found;
+                status.textContent = [message,say('待补行数','Líneas pendientes')+' '+rows.length].filter(Boolean).join(' · ');
+                draw();
+            } catch (error) { if (request === seq && d.open) status.textContent = [message,errorText(error)].filter(Boolean).join(' · '); }
+        }
+        function confirmRows(targets) {
+            if (saving || !targets.length) return;
+            select.disabled = true; grid.replaceChildren(); controls.replaceChildren();
+            const source = select.selectedOptions[0].textContent;
+            status.textContent = say('确认将 '+source+' 的 '+targets.length+' 行按需求填到原单？填后仍需在原单验证。','¿Completar '+targets.length+' líneas de '+source+' según la demanda? Después podrás validar el documento.');
+            const submit = actionButton(say('确认填入','Confirmar cantidades'),() => save(targets));
+            controls.append(submit,actionButton(say('返回','Volver'),() => { select.disabled=false; status.textContent=''; draw(); }));
+            submit.focus();
+        }
+        async function save(targets) {
+            if (saving) return;
+            saving=true; close.disabled=true; controls.replaceChildren();
+            let confirmed=0, skipped=0, message='';
+            try {
+                for (let offset=0; offset<targets.length; offset+=50) {
+                    check();
+                    const batch=targets.slice(offset,offset+50);
+                    status.textContent=say('正在填入','Guardando')+' '+(offset+1)+'–'+(offset+batch.length)+' / '+targets.length;
+                    const fresh=new Map((await searchRows(batch.map(row=>row.id))).map(row=>[row.id,row]));
+                    const ready=batch.filter(row=>{
+                        const now=fresh.get(row.id);
+                        return now && short(now) && now.write_date===row.write_date && now.product_uom_qty===row.product_uom_qty && now.quantity===row.quantity
+                            && ['picking_id','product_uom','product_id','location_dest_id'].every(key=>relationId(now[key])===relationId(row[key]));
+                    });
+                    skipped+=batch.length-ready.length;
+                    if (!ready.length) continue;
+                    check();
+                    // Odoo saves a batch transactionally and returns the quantities in the same call.
+                    const result=await orm.call('stock.move','web_save_multi',[
+                        ready.map(row=>row.id),ready.map(row=>({quantity:row.product_uom_qty})),
+                        {quantity:{},product_uom_qty:{}},
+                    ],{context});
+                    const amounts=new Map(result.map(row=>[row.id,row]));
+                    for (const row of ready) {
+                        const saved=amounts.get(row.id);
+                        if (!saved || saved.product_uom_qty!==row.product_uom_qty || !Number.isFinite(saved.quantity) || round(saved.quantity,digits)!==round(row.product_uom_qty,digits)) {
+                            throw Error(say('请核对原单返回的数量。','Revisa la cantidad devuelta por el documento.'));
+                        }
+                        confirmed++;
+                    }
+                }
+            } catch (error) {
+                message=say('已停止，请刷新核对后再试。','Se detuvo el proceso. Actualiza y revisa antes de reintentar.')+' '+errorText(error);
+            } finally {
+                saving=false; close.disabled=false; select.disabled=false;
+            }
+            let summary=say('已核对写入 '+confirmed+' 行，已变化或跳过 '+skipped+' 行。','Guardadas y verificadas: '+confirmed+'. Cambiadas u omitidas: '+skipped+'.')+' '+message;
+            if (sameView() && controller && !controller.model.root.editedRecord) {
+                try { await controller.model.load(); } catch (error) { summary+=' '+errorText(error); }
+            }
+            if (sameView()) await loadRows(summary); else status.textContent=summary;
+        }
+        d.addEventListener('cancel',event=>{if(saving)event.preventDefault();});
+        select.onchange=()=>loadRows();
+        try {
+            const [locations,precision] = await Promise.all([
+                orm.searchRead('stock.location',[['usage','=','internal'],['location_id.name','in',sites],['company_id','in',[false,...env.companies]]],
+                    ['complete_name','company_id'],{context:{...context,lang:'en_US'}}),
+                orm.call('decimal.precision','precision_get',['Product Unit'],{context}),
+            ]);
+            check();
+            if (!Number.isInteger(precision) || typeof round!=='function') throw Error(t('api'));
+            digits=precision;
+            const choices=locations.map(loc=>({loc,parts:loc.complete_name.split('/')}))
+                .filter(({parts})=>sites.includes(parts.at(-2)) && ['Stock','库存','Existencias'].includes(parts.at(-1)))
+                .sort((a,b)=>sites.indexOf(a.parts.at(-2))-sites.indexOf(b.parts.at(-2)));
+            for (const {loc,parts} of choices) {
+                const label=parts.at(-2)+(env.companies.length>1?' · '+relationName(loc.company_id):'');
+                select.append(element('option',label,{value:loc.id}));
+            }
+            if (!choices.length) throw Error(say('当前公司没有匹配的来源库位。','No hay ubicaciones de origen coincidentes en las empresas activas.'));
+            const linked=HistoryAuto123.explicit({},root?.domain||[]);
+            const selectedSources=new Set((root?.selection||[]).map(row=>relationId(row.data.location_id)).filter(Core.id));
+            const suggested=linked.kind==='location'?linked.id:selectedSources.size===1?[...selectedSources][0]:0;
+            if (choices.some(({loc})=>loc.id===suggested)) { select.value=String(suggested); await loadRows(); }
+        } catch(error) { status.textContent=errorText(error); }
+    }
+    return {updateButton};
+}
 function mount(){
     addStyle();addHistoryStyle();addCompactStyle();loadPrefs();restoreScope();
     panel=element('section',null,{id:'pb-history-119',className:'pb-addon-panel pbh-panel pbh-compact','aria-label':t('title')});
@@ -781,6 +993,7 @@ function mount(){
 function unmount(){epoch++;run.stop();autoScheduler.cancel();if(renderFrame!==null)cancelAnimationFrame(renderFrame);renderFrame=null;dragCleanup?.();dragCleanup=null;panel?.remove();panel=null;removeColumns();items=[];run.items=[];controller=null;controllerAction=null;}
 function tick(){
     if(document.hidden)return;
+    pendingMoveFill.updateButton();
     const next=fingerprint();if(!next){if(panel)unmount();viewKey='';return;}
     if(next!==viewKey){const oldScope=prefKey;invalidate();viewKey=next;if(!panel||oldScope!==scopedStorageKey('history')){if(panel)unmount();viewKey=next;mount();}else restoreScope();renderResults();autoScheduler.cancel();scheduleAutomaticQuery();}
     else if(panel&&panel.dataset.pbStale!=='true'&&items.some(i=>i.result&&Date.now()-i.result.acquired>=300000))renderResults();

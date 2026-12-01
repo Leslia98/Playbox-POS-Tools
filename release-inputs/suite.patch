@@ -1,0 +1,1371 @@
+diff --git a/README.md b/README.md
+index 5efed26e7a550a7c8f5f16f9f31114effdb70a35..7e322c2b86a51a6ddd71997148253e538d17b18b 100644
+--- a/README.md
++++ b/README.md
+@@ -1,51 +1,32 @@
+-# Playbox POS Tools
++# Playbox Odoo 脚本
+ 
+-平板和电脑使用同一份脚本。支持 HTTPS 下的 Odoo 正式站、测试站、Odoo.sh 和自定义域名。POS 脚本在收银页启动，后台脚本在对应的 Odoo 应用页启动。
++[下载 14 份脚本直接导入包](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-All-Userscripts.zip) · [下载含盘点配置工具的完整包](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-Odoo-Universal.zip)
+ 
+-[下载 Odoo 域名通用完整包](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-Odoo-Universal.zip)。解压后，在油猴或暴力猴中导入里面的 `Playbox-All-Userscripts.zip`，启用后刷新 Odoo。旧版显示「配货中心 测试库专用」时，启用「配货中心 正式版」并停用旧测试副本。HR27 目录中的配置页用于把自己的盘点表绑定到指定站点。
++在油猴或暴力猴导入第一份 ZIP，启用需要的脚本，再刷新 Odoo。支持 HTTPS 下的正式站、测试站、Odoo.sh 和自定义域名。完整包请先解压，再导入里面的脚本包。
+ 
+-## 正式发布脚本
++脚本管理器按浏览器语言显示中文或西语名称，包内文件名使用中文。更新会沿用原脚本和设置。旧「配货中心 测试库专用」是独立副本，使用正式版时请停用它，再启用「配货｜订单扫码配货」。
+ 
+-整合包包含从 Tampermonkey 同步的 13 份脚本。下表列出当前发布版本。
+-
+-[下载全部 13 份脚本 ZIP](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-All-Userscripts.zip) · [按需单独下载](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest)
+-
+-| 脚本 | 发布版本 |
+-| --- | --- |
+-| [配货中心 正式版](./playbox-fulfillment.user.js) | 1.2.18.18 |
+-| [补货提醒](./playbox-replenishment.user.js) | 0.1.30 |
+-| [快捷调货](./playbox-transfer.user.js) | 0.2.18 |
+-| [优惠](./playbox-discount.user.js) | 0.2.13 |
+-| [仓库路线与收藏](./playbox-warehouse-routes.user.js) | 1.0.25 |
+-| [包装条码与单位](./playbox-packaging-barcodes.user.js) | 1.0.23 |
+-| [历史库存查询](./playbox-stock-history.user.js) | 1.0.29 |
+-| [商品与购物车](./playbox-products-cart.user.js) | 1.0.19 |
+-| [小票与打印](./playbox-receipt-printing.user.js) | 1.0.20 |
+-| [拆色与制造](./playbox-color-manufacturing.user.js) | 1.0.19 |
+-| [现金明细](./playbox-cash-details.user.js) | 1.0.19 |
+-| [界面与快捷操作](./playbox-ui-shortcuts.user.js) | 1.0.23 |
+-| [订单工具](./playbox-order-tools.user.js) | 1.0.20 |
+-
+-在 POS 商品页，← 上一张已有订单，→ 下一张。选中商品行后，↑ 选择数量（Cant.），↓ 选择价格（Precio）。两组方向键可以在原快捷操作脚本的菜单里分别开关。
+-
+-HR27 的盘点填表需要门店自己的 Google 表格和私有接收地址，单独提供配置包。可在包内离线生成原盘点脚本和 Google 接收文件。[盘点安装说明](./hr27-stocktake/README.md) · [下载 HR27 盘点配置包](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-HR27-Stocktake.zip)
+-
+-## 发布版下载 · 配货、补货与调货
+-
+-[下载三份脚本 ZIP](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-Inventory-Tools.zip)
+-
+-| 脚本 | 版本 | 单独下载 |
++| 脚本与用途 | 原名称 | 版本 |
+ | --- | --- | --- |
+-| 配货中心 | 1.2.18.18 | [安装配货中心](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/playbox-fulfillment.user.js) |
+-| 补货提醒 | 0.1.30 | [安装补货提醒](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/playbox-replenishment.user.js) |
+-| 快捷调货 | 0.2.18 | [安装快捷调货](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/playbox-transfer.user.js) |
+-
+-配货中心支持扫描单件码和小盒码。商品搜索下拉框展开时可以直接连续扫码。收到完整条码后，脚本收起搜索结果并高亮对应商品。
+-
+-## POS 优惠
+-
+-[单独下载优惠脚本](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/playbox-discount.user.js) · [下载优惠和快捷调货两份脚本 ZIP](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-POS-Tools.zip)
+-
+-以上下载地址始终指向最新发布版。ZIP 可直接从油猴的导入工具打开，也可以解压后逐份安装。已安装同一脚本时，选择更新已有脚本。
+-
+-[查看发布记录](https://github.com/Leslia98/Playbox-POS-Tools/releases) · [优惠与调货 0.2.2 历史说明](./usage-0.2.2.txt)
++| [配货｜订单扫码配货](./playbox-fulfillment.user.js) | 配货中心 正式版 | 1.2.18.19 |
++| [补货｜缺货提醒与货源](./playbox-replenishment.user.js) | 补货提醒 | 0.1.31 |
++| [调货｜创建内部调拨单](./playbox-transfer.user.js) | 快捷调货 | 0.2.19 |
++| [调货｜仓库路线与收藏](./playbox-warehouse-routes.user.js) | 仓库路线与收藏 | 1.0.26 |
++| [库存｜按日期查历史库存](./playbox-stock-history.user.js) | 历史库存查询 | 1.0.30 |
++| [库存｜按颜色拆分制造单](./playbox-color-manufacturing.user.js) | 拆色与制造 | 1.0.20 |
++| [收银｜商品百分比折扣](./playbox-discount.user.js) | 优惠 | 0.2.14 |
++| [收银｜小盒码与包装换算](./playbox-packaging-barcodes.user.js) | 包装条码与单位 | 1.0.24 |
++| [收银｜购物车分组与商品库存](./playbox-products-cart.user.js) | 商品与购物车 | 1.0.20 |
++| [收银｜小票与确认单打印](./playbox-receipt-printing.user.js) | 小票与打印 | 1.0.21 |
++| [收银｜现金存入与支出明细](./playbox-cash-details.user.js) | 现金明细 | 1.0.20 |
++| [收银｜切单与付款快捷键](./playbox-ui-shortcuts.user.js) | 界面与快捷操作 | 1.0.24 |
++| [收银｜复制已付款订单与退款](./playbox-order-tools.user.js) | 订单工具 | 1.0.21 |
++| [盘点｜HR27 实盘同步到表格](./playbox-hr27-stocktake.user.js) | HR27 盘点实时填表 | 1.0.3 |
++
++HR27 盘点在每个站点单独绑定表格。首次为一个站点配置时，请打开完整包里的 HR27 配置工具。只有已绑定的正式站会写入指定的表格，另设的测试站只预览。[HR27 配置和旧版升级说明](./hr27-stocktake/README.md)
++
++按需下载也可选择[配货、补货和内部调拨三件包](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-Inventory-Tools.zip)、[百分比折扣和内部调拨两件包](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-POS-Tools.zip)或[独立 HR27 配置工具](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-HR27-Stocktake.zip)。
++
++配货支持单件码和小盒码。POS 商品页可用 ← → 切换已有订单，选中商品后用 ↑ ↓ 切换数量（Cant.）和价格（Precio）。
++
++[所有发布记录](https://github.com/Leslia98/Playbox-POS-Tools/releases) · [优惠和调货的历史说明](./usage-0.2.2.txt)
+diff --git a/hr27-stocktake/README.md b/hr27-stocktake/README.md
+index 09eab7985c8c904cfe70aabe4bde18e1c2561479..44e045108e49493dfd80b53128ed288c29dc7187 100644
+--- a/hr27-stocktake/README.md
++++ b/hr27-stocktake/README.md
+@@ -4,3 +4,5 @@
+ 
+-已经安装专用版 1.0.1 的门店继续使用现有脚本。同一天内补空行的更新在 Google 接收端生效。
++脚本管理器中显示为「盘点｜HR27 实盘同步到表格」。公开的 14 份脚本包已包含完整客户端。每个正式站单独绑定表格和接收端，绑定资料保存在浏览器的脚本管理器中。
++
++原门店使用 1.0.1 时，表格资料写在原脚本里。升级可导入为门店生成的已绑定版本，然后刷新一次 Odoo，后续公开版即可读取已保存的绑定。原门店原有的待同步队列和回执继续使用。若首次升级时导入了公开版，可通过下述菜单补上原表的绑定。
+ 
+@@ -10,4 +12,5 @@
+ 2. 在这份 Google 表格中打开「扩展程序 → Apps 脚本」，放入刚下载的 `receiver.gs` 和包内的 `background.gs`。工作表需名为「每日盘点」，第 4 行 A:G 依次为日期、盘点人、产品名称、库存数、盘点数、差异、备注。H:J 供日期、盘点人和重复盘点公式使用。
+-3. 授权运行 `checkHR27Connection`，将项目部署为 Web 应用，以本人身份执行，访问权限选「仅限我自己」。复制部署的 `/exec` 网址到配置页，下载生成的 `.user.js`。配置页在本机生成文件。
+-4. 在日常盘点浏览器里用油猴或暴力猴安装该文件，登录对应的 Google 账号并刷新 Odoo。第一次启用从此后的 HR27 盘点开始，同一个库存移动编号重复送达也只记一次。给另一个正式域名配表时，用它自己的表格和 Web 应用部署网址再生成一份。每个正式站有独立的同步队列。
++3. 授权运行 `checkHR27Connection`，将项目部署为 Web 应用，以本人身份执行，访问权限选「仅限我自己」。复制部署的 `/exec` 网址到配置页。已有接收端的门店可以沿用原部署网址。
++4. 已装 14 份脚本包的浏览器，点击配置页的「显示绑定资料」，在对应 Odoo 正式站的脚本菜单中点「HR27 · 绑定本站盘点表」，粘贴并刷新。也可以使用配置页的「下载已绑定的 HR27 脚本」安装到对应浏览器。每个正式站有独立的同步队列，请给不同站点选择各自的盘点表。
++5. 日常只需在已绑定的 Odoo 站点确认库存调整。首次绑定从此后的盘点开始，重试同一个库存移动编号只记一次。
+ 
+diff --git a/hr27-stocktake/client.user.js.in b/hr27-stocktake/client.user.js.in
+index 1d5b35c07f0cbaf0a524489a49a82aeb864c073a..fb6a2c5ec5581e0767278bb95d88f1009a1588c5 100644
+--- a/hr27-stocktake/client.user.js.in
++++ b/hr27-stocktake/client.user.js.in
+@@ -2,10 +2,16 @@
+ // @name         Playbox Odoo - HR27 盘点实时填表
++// @name:zh       盘点｜HR27 实盘同步到表格
++// @name:zh-CN    盘点｜HR27 实盘同步到表格
++// @name:zh-Hans  盘点｜HR27 实盘同步到表格
++// @name:es       Inventario · Conteos de HR27 a Google Sheets
++// @name:es-MX    Inventario · Conteos de HR27 a Google Sheets
++// @name:en       Inventory · HR27 counts to Google Sheets
+ // @namespace    __PB_SCRIPT_NAMESPACE__
+-// @version      1.0.2
+-// @downloadURL  none
+-// @updateURL    none
+-// @description  HR27 库存调整确认后写入每日盘点。盘点人留给员工填写。
++// @version      1.0.3
++// @downloadURL  __PB_UPDATE_URL__
++// @updateURL    __PB_UPDATE_URL__
++// @description  将 HR27 确认后的实盘数量、盘前库存同步到本站绑定的每日盘点表。
+ __PB_ODOO_MATCHES__
+-// @match        https://script.google.com/macros/s/__PB_DEPLOYMENT_ID__/exec*
+-// @match        https://script.google.com/macros/u/*/s/__PB_DEPLOYMENT_ID__/exec*
++// @match        https://script.google.com/macros/s/__PB_GOOGLE_MATCH__/exec*
++// @match        https://script.google.com/macros/u/*/s/__PB_GOOGLE_MATCH__/exec*
+ // @grant        GM_getValue
+@@ -14,2 +20,3 @@ __PB_ODOO_MATCHES__
+ // @grant        GM_listValues
++// @grant        GM_info
+ // @grant        GM_addValueChangeListener
+@@ -27,14 +34,89 @@ __PB_ODOO_MATCHES__
+     'use strict';
+-    const SOURCE_ORIGIN = '__PB_SOURCE_ORIGIN__';
+-    const PREVIEW_ORIGIN = '__PB_PREVIEW_ORIGIN__';
+-    const SITE = '__PB_SOURCE_HOST__';
+-    const DEPLOYMENT = '__PB_DEPLOYMENT_ID__';
++    const preset = __PB_SITE_BINDING__;
++    const bindingKey = 'pb:hr27:binding:';
++    const legacyOrigin = 'https://playboxelectronics1.odoo.com';
++    const configDownload = 'https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-HR27-Stocktake.zip';
++    function validBinding(b) {
++        function validOrigin(origin) {
++            if (typeof origin !== 'string') return false;
++            try {
++                const url = new URL(origin);
++                return url.protocol === 'https:' && url.origin === origin && !url.hostname.includes('*') &&
++                    !['script.google.com','docs.google.com'].includes(url.hostname);
++            } catch { return false; }
++        }
++        const id = value => typeof value === 'string' && /^[\w-]+$/.test(value);
++        return b && validOrigin(b.source) && (b.preview === '' || validOrigin(b.preview) && b.preview !== b.source) &&
++            id(b.sheet) && id(b.deployment) && Number.isSafeInteger(b.tab) && b.tab >= 0;
++    }
++    function bindings() {
++        return GM_listValues().filter(k => k.startsWith(bindingKey)).map(k => GM_getValue(k)).filter(validBinding);
++    }
++    function saveBinding(b) {
++        if (!validBinding(b)) throw Error('绑定资料格式无效。请从 HR27 配置工具重新复制。');
++        for (const other of bindings()) {
++            if (other.source === b.source) {
++                if (other.deployment === b.deployment && other.sheet === b.sheet && other.tab === b.tab && other.preview === b.preview) return;
++                throw Error('本站已有盘点表绑定。请核对原配置，以免把待同步记录转入另一张表。');
++            }
++            if ((other.sheet === b.sheet && other.tab === b.tab) || other.deployment === b.deployment || other.source === b.preview ||
++                other.preview && (other.preview === b.source || other.preview === b.preview))
++                throw Error('此站点或 Google 接收端已经绑定到其他站点。');
++        }
++        GM_setValue(bindingKey + b.source, b);
++    }
++    function offerSetup(attempt = 0) {
++        const asset = document.querySelector('script[src*="/web/assets/"][src*="web.assets_web"]');
++        const nativeRuntime = typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.odoo?.define === 'function';
++        if (!document.body?.classList.contains('o_web_client') || !(asset || nativeRuntime)) {
++            if (attempt < 120 && (asset || nativeRuntime || document.readyState !== 'complete'))
++                setTimeout(() => offerSetup(attempt + 1), 500);
++            return;
++        }
++        GM_registerMenuCommand('HR27 · 绑定本站盘点表', () => {
++            const raw = window.prompt('从 HR27 配置工具的「显示绑定资料」复制内容，粘贴到这里。');
++            if (!raw) return;
++            try {
++                const b = JSON.parse(raw);
++                if (!validBinding(b) || b.source !== location.origin) throw Error('绑定资料中的正式站与当前 Odoo 站点不一致。');
++                saveBinding(b);
++                window.alert('已保存本站盘点表。刷新 Odoo 后开始同步。');
++            } catch (err) { window.alert(err instanceof SyntaxError ? '请粘贴配置工具生成的完整绑定资料。' : err.message); }
++        });
++        GM_registerMenuCommand('HR27 · 下载盘点配置工具', () => GM_openInTab(configDownload,{active:true,insert:true}));
++    }
++    function resolveBinding() {
++        if (window.top !== window.self || location.protocol !== 'https:') return;
++        const google = location.hostname === 'script.google.com';
++        const receiverRoute = google && location.pathname.match(/^\/macros\/(?:u\/\d+\/)?s\/([\w-]+)\/exec\/?$/);
++        const backend = !google && /^\/(?:odoo|web)(?:\/|$)/.test(location.pathname) &&
++            !/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname);
++        if (!backend && !receiverRoute) return;
++        const here = b => receiverRoute ? b.deployment === receiverRoute[1] : b.source === location.origin || b.preview === location.origin;
++        if (validBinding(preset) && here(preset) && !GM_getValue(bindingKey + preset.source)) saveBinding(preset);
++        const direct = backend && GM_getValue(bindingKey + location.origin);
++        const active = validBinding(direct) && direct.source === location.origin ? direct : bindings().find(here);
++        if (!active && backend) {
++            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => offerSetup(), {once:true});
++            else offerSetup();
++        }
++        return active;
++    }
++    const binding = typeof window === 'undefined' ? preset || {source:legacyOrigin} : resolveBinding();
++    if (!binding) return;
++    // Earlier per-site installations used their own extension namespace and unprefixed queues.
++    const legacyNamespace = 'playbox.hr27.stocktake/' + encodeURIComponent(new URL(binding.source).host);
++    const usesOldQueue = binding.source === legacyOrigin || (typeof GM_info !== 'undefined' && GM_info.script?.namespace === legacyNamespace);
++    const statePrefix = usesOldQueue ? '' : 'site:' + binding.source + ':';
++    const PREVIEW_ORIGIN = binding.preview;
++    const SITE = new URL(binding.source).host;
++    const DEPLOYMENT = binding.deployment;
+     const RECEIVER = 'https://script.google.com/macros/s/' + DEPLOYMENT + '/exec';
+-    const SHEET = '__PB_SHEET_ID__';
++    const SHEET = binding.sheet;
+     const CHANNEL = 'playbox.hr27.stocktake.v1';
+     const PAGE = 100;
+-    const get = (k, fallback) => GM_getValue(k, fallback);
+-    const put = (k, v) => GM_setValue(k, v);
+-    const forget = k => GM_deleteValue(k);
+-    const keys = prefix => GM_listValues().filter(k => k.startsWith(prefix));
++    const get = (k, fallback) => GM_getValue(statePrefix + k, fallback);
++    const put = (k, v) => GM_setValue(statePrefix + k, v);
++    const forget = k => GM_deleteValue(statePrefix + k);
++    const keys = prefix => GM_listValues().filter(k => k.startsWith(statePrefix + prefix)).map(k => k.slice(statePrefix.length));
+     const rel = v => Array.isArray(v) ? v[0] : v || false;
+@@ -106,10 +188,4 @@ __PB_ODOO_MATCHES__
+     }
+-    if (window.top !== window.self) return;
+-    if (location.hostname === 'script.google.com') {
+-        if (location.pathname.split('/').slice(-2).join('/') === DEPLOYMENT + '/exec') googleTab();
+-        return;
+-    }
+-    if (/^\/(?:odoo|web)(?:\/|$)/.test(location.pathname) &&
+-        !/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|image|content|static)(?:\/|$)/.test(location.pathname) &&
+-        (location.origin === SOURCE_ORIGIN || location.origin === PREVIEW_ORIGIN)) odooTab();
++    if (location.hostname === 'script.google.com') googleTab();
++    else odooTab();
+ 
+@@ -135,3 +211,3 @@ __PB_ODOO_MATCHES__
+                     if (response.status !== 200 || reply?.nonce !== nonce || reply.channel !== CHANNEL ||
+-                        reply.sheet !== SHEET || reply.tab !== __PB_TAB_ID__) {
++                        reply.sheet !== SHEET || reply.tab !== binding.tab) {
+                         fail('未收到 Google 后台确认，请检查当前浏览器的 Google 登录');
+@@ -197,3 +273,3 @@ __PB_ODOO_MATCHES__
+         });
+-        GM_addValueChangeListener('wake', pump);
++        GM_addValueChangeListener(statePrefix + 'wake', pump);
+         setInterval(pump, 8000);
+@@ -506,3 +582,3 @@ __PB_ODOO_MATCHES__
+         if (!qa) GM_registerMenuCommand('HR27 · 打开表格接收页',()=>openReceiver(true));
+-        GM_addValueChangeListener('lastAck', showProgress);
++        GM_addValueChangeListener(statePrefix + 'lastAck', showProgress);
+         addEventListener('online',()=>{schedule(0);void kickDelivery();});
+diff --git a/hr27-stocktake/configure.html.in b/hr27-stocktake/configure.html.in
+index f227cd8fe6a5cec11601d0aa4260c5c55add615b..7158c2f6a3b12b89fd4fb749e58da369b90f09a0 100644
+--- a/hr27-stocktake/configure.html.in
++++ b/hr27-stocktake/configure.html.in
+@@ -5,3 +5,3 @@
+ body{font:16px/1.6 system-ui,sans-serif;max-width:42rem;margin:3rem auto;padding:0 1rem;color:#18352c}
+-h1{font-size:1.55rem}label{display:block;margin:1.25rem 0 .35rem}input{width:100%;box-sizing:border-box;padding:.65rem}
++h1{font-size:1.55rem}label{display:block;margin:1.25rem 0 .35rem}input,textarea{width:100%;box-sizing:border-box;padding:.65rem}
+ button{margin:.6rem 0;padding:.55rem .85rem;cursor:pointer}output{display:block;margin:1rem 0}
+@@ -14,3 +14,4 @@ button{margin:.6rem 0;padding:.55rem .85rem;cursor:pointer}output{display:block;
+ <label for="deployment">Google Web 应用部署网址（以 /exec 结尾）</label><input id="deployment" type="url" autocomplete="off">
+-<button id="client">下载 HR27 盘点脚本</button><output id="status" role="status"></output>
++<button id="showBinding">显示绑定资料</button> <button id="client">下载已绑定的 HR27 脚本</button>
++<textarea id="binding" rows="4" aria-label="本站盘点绑定资料" readonly hidden></textarea><output id="status" role="status"></output>
+ <script id="templates" type="application/json">__PB_EMBEDDED_TEMPLATES__</script>
+@@ -25,3 +26,3 @@ function odooSite(id) {
+ }
+-function sourceFor(kind) {
++function settings(withDeployment) {
+   const site = odooSite('source');
+@@ -34,5 +35,4 @@ function sourceFor(kind) {
+     throw Error('请从「每日盘点」标签复制含 gid 的 Google 表格网址。');
+-  let source = templates[kind].replaceAll('__PB_SHEET_ID__',match[1]).replaceAll('__PB_TAB_ID__',tab)
+-      .replaceAll('__PB_SOURCE_HOST__',site.host);
+-  if (kind === 'client') {
++  const b = {source:site.origin, preview:preview?.origin || '', sheet:match[1], tab:Number(tab)};
++  if (withDeployment) {
+     const app = new URL(field('deployment').value.trim());
+@@ -40,13 +40,31 @@ function sourceFor(kind) {
+     if (app.origin !== 'https://script.google.com' || !route) throw Error('请填写部署为 Web 应用后得到的 Google /exec 网址。');
+-    // Keep the original site's installation identity and pending receipts on upgrade.
+-    const namespace = site.origin === 'https://playboxelectronics1.odoo.com' ? 'playbox.hr27.stocktake'
+-        : 'playbox.hr27.stocktake/' + encodeURIComponent(site.host);
+-    const hosts = new Set([site.hostname, ...(preview ? [preview.hostname] : [])]);
+-    const matches = Array.from(hosts).flatMap(host => ['odoo','web'].map(path => '// @match        https://' + host + '/' + path + '*'));
+-    source = source.replaceAll('__PB_DEPLOYMENT_ID__',route[1]).replace('__PB_ODOO_MATCHES__',matches.join('\n'))
+-        .replaceAll('__PB_SOURCE_ORIGIN__',site.origin).replaceAll('__PB_PREVIEW_ORIGIN__',preview?.origin || '')
+-        .replace('__PB_SCRIPT_NAMESPACE__',namespace);
++    b.deployment=route[1];
+   }
+-  return source;
++  return b;
++}
++function sourceFor(kind) {
++  const b = settings(kind === 'client'), site = new URL(b.source);
++  if (kind === 'receiver') return templates.receiver.replaceAll('__PB_SHEET_ID__',b.sheet)
++      .replaceAll('__PB_TAB_ID__',String(b.tab)).replaceAll('__PB_SOURCE_HOST__',site.host);
++  const original = site.origin === 'https://playboxelectronics1.odoo.com';
++  const ns = original ? 'playbox.hr27.stocktake' : 'playbox.hr27.stocktake/' + encodeURIComponent(site.host);
++  const hosts = original ? ['*'] : [...new Set([site.hostname, ...(b.preview ? [new URL(b.preview).hostname] : [])])];
++  const matches = hosts.flatMap(host => ['odoo','web'].map(route => '// @match        https://' + host + '/' + route + '*'));
++  const stable = 'https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-hr27-stocktake.user.js';
++  return templates.client.replace('__PB_SCRIPT_NAMESPACE__',ns).replace('__PB_ODOO_MATCHES__',matches.join('\n'))
++      .replaceAll('__PB_GOOGLE_MATCH__',original ? '*' : b.deployment).replaceAll('__PB_UPDATE_URL__',original ? stable : 'none')
++      .replace('__PB_SITE_BINDING__',JSON.stringify(b));
+ }
++field('showBinding').addEventListener('click', () => {
++  const output=field('binding');
++  output.hidden=true; output.value='';
++  try {
++    output.value=JSON.stringify(settings(true));
++    output.hidden=false; output.select();
++    field('status').textContent='复制以上内容。在 Odoo 正式站的脚本菜单中选择「HR27 · 绑定本站盘点表」并粘贴。';
++  } catch (error) {field('status').textContent=error instanceof TypeError ? '请检查 Odoo、表格和部署网址是否完整。' : error.message;}
++});
++for (const id of ['source','preview','sheet','deployment']) field(id).addEventListener('input', () => {
++  field('binding').hidden=true; field('binding').value='';
++});
+ for (const kind of ['receiver','client']) {
+@@ -56,3 +74,3 @@ for (const kind of ['receiver','client']) {
+       const link = document.createElement('a');
+-      link.href=url; link.download=kind === 'receiver' ? 'receiver.gs' : 'playbox-hr27-stocktake.user.js';
++      link.href=url; link.download=kind === 'receiver' ? 'receiver.gs' : '盘点｜HR27 实盘同步到表格.user.js';
+       link.click(); setTimeout(()=>URL.revokeObjectURL(url),5000);
+diff --git a/hr27-stocktake/package.py b/hr27-stocktake/package.py
+index ac9e5e7a3ada670bada17e415292303bcdc7d935..1b9c491dcd81f80f8892ca014068fa4a010c33e4 100644
+--- a/hr27-stocktake/package.py
++++ b/hr27-stocktake/package.py
+@@ -6,2 +6,16 @@ import sys
+ 
++def public_client(template):
++    replacements = {
++        "__PB_SCRIPT_NAMESPACE__": "playbox.hr27.stocktake",
++        "__PB_ODOO_MATCHES__": "// @match        https://*/odoo*\n// @match        https://*/web*",
++        "__PB_GOOGLE_MATCH__": "*",
++        "__PB_UPDATE_URL__": "https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-hr27-stocktake.user.js",
++        "__PB_SITE_BINDING__": "null",
++    }
++    for key, value in replacements.items():
++        assert key in template, key
++        template = template.replace(key, value)
++    assert "__PB_" not in template
++    return template
++
+ def build(destination):
+@@ -10,2 +24,3 @@ def build(destination):
+                  (("client", "client.user.js.in"), ("receiver", "receiver.gs.in"))}
++    assert public_client(templates["client"]) == (directory.parent / "playbox-hr27-stocktake.user.js").read_text(encoding="utf-8")
+     encoded = json.dumps(templates, ensure_ascii=False).replace("<", r"\u003c")
+@@ -23,2 +38,7 @@ def build(destination):
+ if __name__ == "__main__":
+-    build(sys.argv[1])
++    if sys.argv[1:] == ['--write-client']:
++        folder = Path(__file__).resolve().parent
++        client = public_client((folder / 'client.user.js.in').read_text(encoding='utf-8'))
++        (folder.parent / 'playbox-hr27-stocktake.user.js').write_bytes(client.encode())
++    else:
++        build(sys.argv[1])
+diff --git a/playbox-cash-details.user.js b/playbox-cash-details.user.js
+index d8b9caeabb59fb4ab3c89a14b85860df43307cb9..f9ce8ab0e51bf1140bad457fd5e347a512cf3583 100644
+--- a/playbox-cash-details.user.js
++++ b/playbox-cash-details.user.js
+@@ -2,5 +2,11 @@
+ // @name         Playbox Odoo - 现金明细
++// @name:zh       收银｜现金存入与支出明细
++// @name:zh-CN    收银｜现金存入与支出明细
++// @name:zh-Hans  收银｜现金存入与支出明细
++// @name:es       Caja · Detalle de entradas y salidas de efectivo
++// @name:es-MX    Caja · Detalle de entradas y salidas de efectivo
++// @name:en       POS · Cash in and cash out
+ // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
+-// @version      1.0.19
+-// @description  按收银会话查看人工现金存入和支出明细。
++// @version      1.0.20
++// @description  按收银班次查看人工现金存入与支出明细。
+ // @author       Playbox
+@@ -46,3 +52,3 @@ function startPlayboxScript() {
+ if (document.documentElement?.hasAttribute("data-pb-suite-cash")) return;
+-document.documentElement?.setAttribute("data-pb-suite-cash","1.0.19");
++document.documentElement?.setAttribute("data-pb-suite-cash","1.0.20");
+ 
+diff --git a/playbox-color-manufacturing.user.js b/playbox-color-manufacturing.user.js
+index 4665608fc9c855a16ef1d26f438cb7807bce9840..85aaa58082aa9f1aab901a45009a415763aa5410 100644
+--- a/playbox-color-manufacturing.user.js
++++ b/playbox-color-manufacturing.user.js
+@@ -2,5 +2,11 @@
+ // @name         Playbox Odoo - 拆色与制造
++// @name:zh       库存｜按颜色拆分制造单
++// @name:zh-CN    库存｜按颜色拆分制造单
++// @name:zh-Hans  库存｜按颜色拆分制造单
++// @name:es       Inventario · Órdenes de fabricación por color
++// @name:es-MX    Inventario · Órdenes de fabricación por color
++// @name:en       Inventory · Manufacturing orders by color
+ // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
+-// @version      1.0.19
+-// @description  按已完成调拨拆分颜色，核对可用库存与已建制造单。
++// @version      1.0.20
++// @description  按已完成的调拨拆分颜色，核对库存并创建制造单。
+ // @author       Playbox
+@@ -46,3 +52,3 @@ function startPlayboxScript() {
+ if (document.documentElement?.hasAttribute("data-pb-suite-color")) return;
+-document.documentElement?.setAttribute("data-pb-suite-color","1.0.19");
++document.documentElement?.setAttribute("data-pb-suite-color","1.0.20");
+ 
+@@ -232,3 +238,3 @@ function pbUpdateTextInPlace(current, translated) {
+ 
+-    const VERSION = "1.0.19";
++    const VERSION = "1.0.20";
+     const ORIGIN_PREFIX = "PB-COLOR-SPLIT";
+diff --git a/playbox-discount.user.js b/playbox-discount.user.js
+index a74ae11b1b4bfb6d71fe3d872304f426ceb0b317..f439a78c80e076f6976284616df826814296b8bb 100644
+--- a/playbox-discount.user.js
++++ b/playbox-discount.user.js
+@@ -2,5 +2,11 @@
+ // @name         Playbox Odoo - 优惠
++// @name:zh       收银｜商品百分比折扣
++// @name:zh-CN    收银｜商品百分比折扣
++// @name:zh-Hans  收银｜商品百分比折扣
++// @name:es       Caja · Descuento por producto
++// @name:es-MX    Caja · Descuento por producto
++// @name:en       POS · Product percentage discounts
+ // @namespace    playbox.internal.pos.discount
+-// @version      0.2.13
+-// @description  POS 商品百分比优惠 · 保留原商品行与数量
++// @version      0.2.14
++// @description  按百分比给商品打折，保留原商品行和数量。
+ // @match        https://*/pos/ui*
+@@ -45,3 +51,3 @@ const KIND='discount', GLOBAL='PBDiscount';
+ /* Shared source copied into each independent userscript at build time. */
+-const VERSION = '0.2.13';
++const VERSION = '0.2.14';
+ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+diff --git a/playbox-fulfillment.user.js b/playbox-fulfillment.user.js
+index 488a0b2c6cc31b25fa7880d37a90759084539f90..fffada20df8c696a2437969730a577f2940860e7 100644
+--- a/playbox-fulfillment.user.js
++++ b/playbox-fulfillment.user.js
+@@ -2,5 +2,11 @@
+ // @name         Playbox Odoo - 配货中心 正式版
++// @name:zh       配货｜订单扫码配货
++// @name:zh-CN    配货｜订单扫码配货
++// @name:zh-Hans  配货｜订单扫码配货
++// @name:es       Surtido · Escanear pedidos
++// @name:es-MX    Surtido · Escanear pedidos
++// @name:en       Fulfillment · Scan orders
+ // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
+-// @version      1.2.18.18
+-// @description  平板横屏单行整表；付款后补开配货；已出库仅扫码核对，不重复扣库存。保留扫码提速、F3/F4及原配货流程。
++// @version      1.2.18.19
++// @description  按客户订单扫码配货、核对和补开配货单。
+ // @author       Playbox
+@@ -51,4 +57,4 @@ const PBFUL_ENTRY_MARKER = /^\/pos\/ui(?:\/|$)/.test(location.pathname) ? "data-
+ if (document.documentElement?.hasAttribute(PBFUL_ENTRY_MARKER)) return;
+-document.documentElement?.setAttribute(PBFUL_ENTRY_MARKER,"1.2.18.18");
+-document.documentElement?.setAttribute("data-pbful-installation","unified:1.2.18.18");
++document.documentElement?.setAttribute(PBFUL_ENTRY_MARKER,"1.2.18.19");
++document.documentElement?.setAttribute("data-pbful-installation","unified:1.2.18.19");
+ 
+@@ -1285,3 +1291,3 @@ if(document.body)pbEnsureLanguageEntry();else document.addEventListener("DOMCont
+ const PBFUL_MODE = /^\/pos\/ui(?:\/|$)/.test(location.pathname) ? "desktop" : "workspace";
+-const PBFUL_VERSION = "1.2.18.18";
++const PBFUL_VERSION = "1.2.18.19";
+ 
+diff --git a/playbox-hr27-stocktake.user.js b/playbox-hr27-stocktake.user.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..c40d0268f901d36a4db9f6a09b04c4e3ff950373
+--- /dev/null
++++ b/playbox-hr27-stocktake.user.js
+@@ -0,0 +1,603 @@
++// ==UserScript==
++// @name         Playbox Odoo - HR27 盘点实时填表
++// @name:zh       盘点｜HR27 实盘同步到表格
++// @name:zh-CN    盘点｜HR27 实盘同步到表格
++// @name:zh-Hans  盘点｜HR27 实盘同步到表格
++// @name:es       Inventario · Conteos de HR27 a Google Sheets
++// @name:es-MX    Inventario · Conteos de HR27 a Google Sheets
++// @name:en       Inventory · HR27 counts to Google Sheets
++// @namespace    playbox.hr27.stocktake
++// @version      1.0.3
++// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-hr27-stocktake.user.js
++// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-hr27-stocktake.user.js
++// @description  将 HR27 确认后的实盘数量、盘前库存同步到本站绑定的每日盘点表。
++// @match        https://*/odoo*
++// @match        https://*/web*
++// @match        https://script.google.com/macros/s/*/exec*
++// @match        https://script.google.com/macros/u/*/s/*/exec*
++// @grant        GM_getValue
++// @grant        GM_setValue
++// @grant        GM_deleteValue
++// @grant        GM_listValues
++// @grant        GM_info
++// @grant        GM_addValueChangeListener
++// @grant        GM_registerMenuCommand
++// @grant        GM_openInTab
++// @grant        GM_xmlhttpRequest
++// @connect      script.google.com
++// @connect      script.googleusercontent.com
++// @grant        unsafeWindow
++// @run-at       document-start
++// @noframes
++// ==/UserScript==
++
++(function () {
++    'use strict';
++    const preset = null;
++    const bindingKey = 'pb:hr27:binding:';
++    const legacyOrigin = 'https://playboxelectronics1.odoo.com';
++    const configDownload = 'https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-HR27-Stocktake.zip';
++    function validBinding(b) {
++        function validOrigin(origin) {
++            if (typeof origin !== 'string') return false;
++            try {
++                const url = new URL(origin);
++                return url.protocol === 'https:' && url.origin === origin && !url.hostname.includes('*') &&
++                    !['script.google.com','docs.google.com'].includes(url.hostname);
++            } catch { return false; }
++        }
++        const id = value => typeof value === 'string' && /^[\w-]+$/.test(value);
++        return b && validOrigin(b.source) && (b.preview === '' || validOrigin(b.preview) && b.preview !== b.source) &&
++            id(b.sheet) && id(b.deployment) && Number.isSafeInteger(b.tab) && b.tab >= 0;
++    }
++    function bindings() {
++        return GM_listValues().filter(k => k.startsWith(bindingKey)).map(k => GM_getValue(k)).filter(validBinding);
++    }
++    function saveBinding(b) {
++        if (!validBinding(b)) throw Error('绑定资料格式无效。请从 HR27 配置工具重新复制。');
++        for (const other of bindings()) {
++            if (other.source === b.source) {
++                if (other.deployment === b.deployment && other.sheet === b.sheet && other.tab === b.tab && other.preview === b.preview) return;
++                throw Error('本站已有盘点表绑定。请核对原配置，以免把待同步记录转入另一张表。');
++            }
++            if ((other.sheet === b.sheet && other.tab === b.tab) || other.deployment === b.deployment || other.source === b.preview ||
++                other.preview && (other.preview === b.source || other.preview === b.preview))
++                throw Error('此站点或 Google 接收端已经绑定到其他站点。');
++        }
++        GM_setValue(bindingKey + b.source, b);
++    }
++    function offerSetup(attempt = 0) {
++        const asset = document.querySelector('script[src*="/web/assets/"][src*="web.assets_web"]');
++        const nativeRuntime = typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.odoo?.define === 'function';
++        if (!document.body?.classList.contains('o_web_client') || !(asset || nativeRuntime)) {
++            if (attempt < 120 && (asset || nativeRuntime || document.readyState !== 'complete'))
++                setTimeout(() => offerSetup(attempt + 1), 500);
++            return;
++        }
++        GM_registerMenuCommand('HR27 · 绑定本站盘点表', () => {
++            const raw = window.prompt('从 HR27 配置工具的「显示绑定资料」复制内容，粘贴到这里。');
++            if (!raw) return;
++            try {
++                const b = JSON.parse(raw);
++                if (!validBinding(b) || b.source !== location.origin) throw Error('绑定资料中的正式站与当前 Odoo 站点不一致。');
++                saveBinding(b);
++                window.alert('已保存本站盘点表。刷新 Odoo 后开始同步。');
++            } catch (err) { window.alert(err instanceof SyntaxError ? '请粘贴配置工具生成的完整绑定资料。' : err.message); }
++        });
++        GM_registerMenuCommand('HR27 · 下载盘点配置工具', () => GM_openInTab(configDownload,{active:true,insert:true}));
++    }
++    function resolveBinding() {
++        if (window.top !== window.self || location.protocol !== 'https:') return;
++        const google = location.hostname === 'script.google.com';
++        const receiverRoute = google && location.pathname.match(/^\/macros\/(?:u\/\d+\/)?s\/([\w-]+)\/exec\/?$/);
++        const backend = !google && /^\/(?:odoo|web)(?:\/|$)/.test(location.pathname) &&
++            !/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname);
++        if (!backend && !receiverRoute) return;
++        const here = b => receiverRoute ? b.deployment === receiverRoute[1] : b.source === location.origin || b.preview === location.origin;
++        if (validBinding(preset) && here(preset) && !GM_getValue(bindingKey + preset.source)) saveBinding(preset);
++        const direct = backend && GM_getValue(bindingKey + location.origin);
++        const active = validBinding(direct) && direct.source === location.origin ? direct : bindings().find(here);
++        if (!active && backend) {
++            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => offerSetup(), {once:true});
++            else offerSetup();
++        }
++        return active;
++    }
++    const binding = typeof window === 'undefined' ? preset || {source:legacyOrigin} : resolveBinding();
++    if (!binding) return;
++    // Earlier per-site installations used their own extension namespace and unprefixed queues.
++    const legacyNamespace = 'playbox.hr27.stocktake/' + encodeURIComponent(new URL(binding.source).host);
++    const usesOldQueue = binding.source === legacyOrigin || (typeof GM_info !== 'undefined' && GM_info.script?.namespace === legacyNamespace);
++    const statePrefix = usesOldQueue ? '' : 'site:' + binding.source + ':';
++    const PREVIEW_ORIGIN = binding.preview;
++    const SITE = new URL(binding.source).host;
++    const DEPLOYMENT = binding.deployment;
++    const RECEIVER = 'https://script.google.com/macros/s/' + DEPLOYMENT + '/exec';
++    const SHEET = binding.sheet;
++    const CHANNEL = 'playbox.hr27.stocktake.v1';
++    const PAGE = 100;
++    const get = (k, fallback) => GM_getValue(statePrefix + k, fallback);
++    const put = (k, v) => GM_setValue(statePrefix + k, v);
++    const forget = k => GM_deleteValue(statePrefix + k);
++    const keys = prefix => GM_listValues().filter(k => k.startsWith(statePrefix + prefix)).map(k => k.slice(statePrefix.length));
++    const rel = v => Array.isArray(v) ? v[0] : v || false;
++    const identity = line => String(line.id);
++    const sqlTime = t => new Date(t).toISOString().slice(0, 19).replace('T', ' ');
++    const one = (rows, msg) => {
++        if (rows.length !== 1) throw Error(msg);
++        return rows[0];
++    };
++    function localDay(utc) {
++        if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(utc)) throw Error('Odoo 的盘点时间不完整');
++        const parts = new Intl.DateTimeFormat('en-US', {timeZone: 'America/Mexico_City',
++            year: 'numeric', month: '2-digit', day: '2-digit'}).formatToParts(new Date(utc.replace(' ', 'T') + 'Z'));
++        const part = type => parts.find(p => p.type === type).value;
++        return [part('year'), part('month'), part('day')].join('-');
++    }
++    function scopeOf(line, locationId) {
++        const from = rel(line.location_id) === locationId;
++        const to = rel(line.location_dest_id) === locationId;
++        if (from === to) throw Error('库存调整的来源或目的库位不明确');
++        return {product: rel(line.product_id), company: rel(line.company_id), location: locationId,
++            lot: rel(line.lot_id), owner: rel(line.owner_id),
++            pkg: rel(to ? line.result_package_id : line.package_id)};
++    }
++    function signed(row, scope) {
++        const incoming = rel(row.location_dest_id) === scope.location && rel(row.result_package_id) === scope.pkg;
++        const outgoing = rel(row.location_id) === scope.location && rel(row.package_id) === scope.pkg;
++        if (!Number.isFinite(row.quantity_product_uom)) throw Error('库存移动缺少基本单位数量');
++        return (Number(incoming) - Number(outgoing)) * row.quantity_product_uom;
++    }
++    function computed(raw, scope, movements, balance, unit, sku, businessTime, savedCount) {
++        const original = movements.find(x => x.id === raw.id);
++        if (!original || original.date !== raw.date) throw Error('盘点明细时间已变更，待重新核对');
++        const delta = signed(original, scope);
++        const nearest = n => {
++            if (!Number.isFinite(n)) throw Error('库存数量无效');
++            return Number((Math.round(n / unit) * unit).toFixed(10)) || 0;
++        };
++        const concurrent = movements.some(x => x.id !== raw.id && x.date === raw.date && nearest(signed(x, scope)) !== 0);
++        const later = movements.filter(x => x.date > raw.date).reduce((n, x) => n + signed(x, scope), 0);
++        const count = nearest(balance - later);
++        let counted = count, before = nearest(count - delta);
++        if (savedCount) {
++            if (nearest(savedCount.counted - savedCount.before - delta) !== 0) throw Error('已录实盘数与过账差额冲突');
++            if (!concurrent && nearest(savedCount.counted - count) !== 0) throw Error('盘点后余额和原实盘数不一致，待核对');
++            counted = savedCount.counted;
++            before = savedCount.before;
++        } else if (concurrent) {
++            throw Error('同一秒有其他库存变动，待核对原实盘数');
++        }
++        return {site: SITE, id: raw.id, day: localDay(businessTime), sku, before, counted, delta: nearest(delta)};
++    }
++    function isReversal(name) {
++        return /[\[【（(]\s*(?:reverted|revertid[oa]|reversad[oa]|anulad[oa]|已?(?:撤销|还原|冲销|回退|逆转|恢复|撤回|回滚|反转))\s*[\]】）)]/iu.test(name || '');
++    }
++    function committedDomain(locationId, companyId) {
++        return [['state', '=', 'done'], ['move_id.is_inventory', '=', true], ['move_id.scrap_id', '=', false],
++            ['move_id.origin_returned_move_id', '=', false], ['picking_id', '=', false], ['company_id', '=', companyId],
++            '|', '&', ['location_id', '=', locationId], ['location_dest_id.usage', '=', 'inventory'],
++            '&', ['location_dest_id', '=', locationId], ['location_id.usage', '=', 'inventory']];
++    }
++    function relevant(params) {
++        if (!params || /^(?:read|search|web_read|web_search_read|search_read|fields_get|onchange|name_search)$/.test(params.method)) return false;
++        return /^(?:stock\.quant|stock\.inventory\.[\w.]+|product\.(?:product|template)|stock\.change\.product\.qty)$/.test(params.model);
++    }
++    if (typeof window === 'undefined' && typeof module === 'object') {
++        module.exports = {computed, localDay, signed, scopeOf, relevant, isReversal, committedDomain};
++        return;
++    }
++    if (location.hostname === 'script.google.com') googleTab();
++    else odooTab();
++
++    function confirmRow(event, row, via) {
++        if (!get('done:' + event.id)) {
++            put('lastAck', {id: event.id, row, sku: event.sku, via, time: Date.now()});
++            put('done:' + event.id, true);
++        }
++        forget('send:' + event.id);
++    }
++
++    function postToSheet(op, event) {
++        const nonce = crypto.randomUUID();
++        return new Promise((resolve, reject) => {
++            const fail = message => reject(new Error(message));
++            GM_xmlhttpRequest({
++                method: 'POST', url: RECEIVER, timeout: 45000, anonymous: false, withCredentials: true,
++                headers: {'Content-Type': 'application/json'}, responseType: 'text',
++                data: JSON.stringify({channel: CHANNEL, sheet: SHEET, nonce, op, event}),
++                onload(response) {
++                    let reply;
++                    try { reply = JSON.parse(response.responseText); } catch { /* Google may return a sign-in page. */ }
++                    if (response.status !== 200 || reply?.nonce !== nonce || reply.channel !== CHANNEL ||
++                        reply.sheet !== SHEET || reply.tab !== binding.tab) {
++                        fail('未收到 Google 后台确认，请检查当前浏览器的 Google 登录');
++                    } else if (!reply.ok) {
++                        const error = new Error(String(reply.message || '表格正在核对').slice(0, 240));
++                        error.fromSheet = true;
++                        reject(error);
++                    } else if (op === 'write' && (reply.id !== event.id || !Number.isSafeInteger(reply.row) || reply.row < 5)) {
++                        fail('Google 回执中的盘点编号或行号未核实');
++                    } else {
++                        resolve(reply);
++                    }
++                },
++                onerror: () => fail('暂时连不上 Google，稍后自动重试'),
++                onabort: () => fail('Google 请求已中断，稍后自动重试'),
++                ontimeout: () => fail('Google 确认超时，稍后自动重试')
++            });
++        });
++    }
++
++    function googleTab() {
++        let peer, peerOrigin, pending, timer;
++        function pump() {
++            if (!peer || pending) return;
++            const now = Date.now();
++            const candidates = keys('send:').map(k => get(k)).filter(x => x?.useTab && (x.retryAt || 0) <= now)
++                .sort((a, b) => a.event.id - b.event.id);
++            const first = candidates[0];
++            if (!first) return;
++            const nonce = crypto.randomUUID();
++            pending = {nonce, id: first.event.id};
++            peer.postMessage({channel: CHANNEL, sheet: SHEET, type: 'write', event: first.event, nonce}, peerOrigin);
++            timer = setTimeout(() => { pending = null; pump(); }, 70000);
++        }
++        window.addEventListener('message', e => {
++            if (!/^https:\/\/(?:[a-z0-9-]+-)?script\.googleusercontent\.com$/i.test(e.origin) ||
++                !e.source || e.source === window || !e.data || e.data.channel !== CHANNEL || e.data.sheet !== SHEET) return;
++            const m = e.data;
++            if (m.type === 'ready') {
++                peer = e.source;
++                peerOrigin = e.origin;
++                put('googleAlive', Date.now());
++                pump();
++                return;
++            }
++            if (e.source !== peer || e.origin !== peerOrigin || !pending || m.nonce !== pending.nonce || m.id !== pending.id) return;
++            if (m.type !== 'saved' && m.type !== 'failed') return;
++            const k = 'send:' + m.id;
++            if (m.type === 'saved' && Number.isSafeInteger(m.row) && m.row >= 5) {
++                const saved = get(k);
++                if (saved) confirmRow(saved.event, m.row, 'tab');
++            } else {
++                const entry = get(k);
++                if (entry) {
++                    entry.error = String(m.message || '表格尚未确认').slice(0, 250);
++                    entry.retryAt = Date.now() + 60000;
++                    put(k, entry);
++                }
++            }
++            clearTimeout(timer);
++            pending = null;
++            pump();
++        });
++        GM_addValueChangeListener(statePrefix + 'wake', pump);
++        setInterval(pump, 8000);
++    }
++
++    function odooTab() {
++        const qa = location.origin === PREVIEW_ORIGIN;
++        const prefix = qa ? 'qa:' : '';
++        const firstVisit = Date.now();
++        let session, warehouse, domain, bus, running = false, requested = false, timeout, dueAt = Infinity;
++        let sending = false, deliverAgain = false, retryTimer;
++        let serverOffset = 0;
++        const qtyFields = ['id','date','is_inventory','product_id','company_id','move_id','lot_id','owner_id',
++            'location_id','location_dest_id','package_id','result_package_id','quantity_product_uom'];
++        const touch = (text, error = false) => put(prefix + 'status', {text, error, time: Date.now()});
++        function openReceiver(manual) {
++            if (qa) return;
++            if (!manual) {
++                const now = Date.now();
++                if (now - get('googleAlive', 0) < 90000) return;
++                const ids = keys('send:').map(k => Number(k.slice(5)));
++                if (!ids.length) return;
++                const id = Math.min(...ids), previous = get('fallbackTab');
++                const attempts = previous?.id === id ? previous.attempts : 0;
++                if (previous && now - previous.time < 90000 || attempts >= 2) return;
++                put('fallbackTab', {id, attempts: attempts + 1, time: now});
++            }
++            GM_openInTab(RECEIVER, {active: !!manual, insert: true});
++        }
++
++        const inventoryPage = () => /physical-inventory|inventory-adjustment/.test(location.pathname);
++        const linkKey = prefix + 'directLink';
++        function showProgress() {
++            if (!document.body) return;
++            let badge = document.getElementById('pb-hr27-sync-state');
++            if (!inventoryPage()) { badge?.remove(); return; }
++            if (!badge) {
++                badge = document.createElement('output');
++                badge.id = 'pb-hr27-sync-state';
++                badge.setAttribute('aria-live', 'polite');
++                badge.style.cssText = 'position:fixed;bottom:10px;left:12px;z-index:1000;max-width:80vw;pointer-events:none;' +
++                    'font:13px/1.35 system-ui;padding:4px 9px;border-radius:5px;background:#f0f5f5;color:#234a48';
++                document.body.append(badge);
++            }
++            const link = get(linkKey), ack = get('lastAck'), preview = qa && get('qa:lastPreview');
++            const pending = keys(prefix + 'send:').length;
++            const review = keys(prefix + 'raw:').map(k => get(k)).find(x => x?.error);
++            const source = get(prefix + 'status');
++            const messages = [];
++            if (source?.error) messages.push(source.text);
++            if (review) messages.push('盘点待核对');
++            if (link?.error && (pending || !ack || link.time > ack.time)) messages.push(link.error);
++            if (pending) messages.push('待写表 ' + pending + ' 条');
++            if (qa && preview) messages.push('仅预览 ' + preview.sku + '，实盘 ' + preview.counted);
++            if (!qa && ack) messages.push((ack.via === 'direct' ? '后台已写入 ' : '已写入 ') + ack.sku + '，第 ' + ack.row + ' 行');
++            if (link?.ok && !pending && (qa || ack?.via !== 'direct')) messages.push('Google 后台已连接');
++            const text = (qa ? 'HR27 测试' : 'HR27 盘点') + ' · ' + (messages.join(' · ') || '正在连接…');
++            if (badge.textContent !== text) badge.textContent = text;
++        }
++        function retryDelivery(delay) {
++            clearTimeout(retryTimer);
++            retryTimer = setTimeout(kickDelivery, delay);
++        }
++        async function deliver() {
++            const now = Date.now();
++            const link = get(linkKey);
++            const queue = qa ? [] : keys('send:').map(k => get(k)).filter(x => x?.event).sort((a,b) => a.event.id - b.event.id);
++            if (!queue.length) {
++                if (!inventoryPage() || link && now - link.time < (link.ok ? 1800000 : 60000)) return;
++                try {
++                    await postToSheet('check');
++                    put(linkKey, {ok: true, time: Date.now()});
++                } catch (error) {
++                    put(linkKey, {error: error.message, time: Date.now()});
++                    retryDelivery(60000);
++                }
++                return;
++            }
++            for (const item of queue) {
++                const event = item.event, key = 'send:' + event.id;
++                if (get('done:' + event.id)) { forget(key); continue; }
++                if (!get(key) || item.directRetryAt > Date.now()) continue;
++                try {
++                    const reply = await postToSheet('write', event);
++                    confirmRow(event, reply.row, 'direct');
++                    put(linkKey, {ok: true, time: Date.now()});
++                } catch (error) {
++                    const current = get(key);
++                    if (!current || get('done:' + event.id)) continue;
++                    const failures = (current.directFailures || 0) + 1;
++                    const delay = failures === 1 && !error.fromSheet ? 10000 : 60000;
++                    const useTab = !error.fromSheet && failures >= 2 && navigator.onLine !== false;
++                    put(key, {...current, directFailures: failures, directRetryAt: Date.now() + delay, error: error.message, useTab});
++                    put(linkKey, {error: error.message, time: Date.now()});
++                    if (useTab) { put('wake', crypto.randomUUID()); openReceiver(false); }
++                    if (!error.fromSheet) break;
++                }
++            }
++            const next = keys('send:').map(k => get(k)?.directRetryAt).filter(t => t > Date.now());
++            if (next.length) retryDelivery(Math.max(100, Math.min(...next) - Date.now()));
++        }
++        async function kickDelivery() {
++            if (sending) { deliverAgain = true; return; }
++            sending = true;
++            try {
++                if (navigator.locks) {
++                    await navigator.locks.request('pb-hr27-sheet-' + prefix, {ifAvailable:true}, lock => lock ? deliver() : undefined);
++                } else await deliver();
++            } catch (error) {
++                put(linkKey, {error:String(error.message || error).slice(0,200), time:Date.now()});
++                retryDelivery(60000);
++            } finally {
++                sending = false;
++                showProgress();
++                if (deliverAgain) { deliverAgain = false; void kickDelivery(); }
++            }
++        }
++        async function request(url, params) {
++            const ac = new AbortController();
++            const timer = setTimeout(() => ac.abort(), 25000);
++            try {
++                const r = await fetch(url, {method:'POST', credentials:'same-origin', signal:ac.signal,
++                    headers:{'Content-Type':'application/json'}, body:JSON.stringify({jsonrpc:'2.0',method:'call',id:1,params})});
++                if (!r.ok) throw Error('Odoo 请求失败 ' + r.status);
++                const serverTime = Date.parse(r.headers.get('Date') || '');
++                if (Number.isFinite(serverTime)) serverOffset = serverTime - Date.now();
++                const body = await r.json();
++                if (body.error) throw Error(body.error.data?.message || body.error.message || 'Odoo 未返回数据');
++                return body.result;
++            } finally { clearTimeout(timer); }
++        }
++        function call(model, method, args, kwargs = {}) {
++            return request('/web/dataset/call_kw/' + model + '/' + method, {model, method, args,
++                kwargs: Object.assign({context:session}, kwargs)});
++        }
++        const search = (model, filter, fields, options={}) =>
++            call(model, 'search_read', [filter], {fields, ...options});
++        async function initialize() {
++            if (warehouse) return;
++            const data = await request('/web/session/get_session_info', {});
++            if (!data?.uid) throw Error('请先登录 Odoo');
++            const company = data.user_companies?.current_company || data.company_id;
++            const current = unsafeWindow.odoo?.loader?.modules?.get('@web/core/user')?.user?.context;
++            session = {lang:'en_US', active_test:false,
++                allowed_company_ids: Array.from(current?.allowed_company_ids || data.user_context?.allowed_company_ids || [company]).filter(Number.isInteger)};
++            if (!session.allowed_company_ids.length) throw Error('未能确认 Odoo 公司');
++            const wh = await search('stock.warehouse', [['code','=','HR27'],['active','=',true]], ['lot_stock_id','company_id'], {limit:2});
++            const list = wh.length === 1 ? await search('stock.location',
++                [['id','=',rel(wh[0].lot_stock_id)],['usage','=','internal']], ['complete_name','company_id'], {limit:2}) :
++                await search('stock.location', [['complete_name','in',['HR27/Stock','HR27/库存','HR27/Existencias']],['usage','=','internal'],['active','=',true]],
++                    ['complete_name','company_id'], {limit:2});
++            const loc = one(list, '未找到唯一的 HR27 门店库存库位');
++            if (loc.complete_name.split('/')[0].trim().toUpperCase() !== 'HR27' || !rel(loc.company_id)) throw Error('HR27 库位或公司未核实');
++            const selectedDomain = committedDomain(loc.id, rel(loc.company_id));
++            if (get(prefix + 'startId', null) === null) {
++                const start = sqlTime(firstVisit + serverOffset);
++                const latest = await search('stock.move.line', [...selectedDomain,['create_date','<',start]], ['id'], {order:'id desc',limit:1});
++                put(prefix + 'startedAt', start);
++                put(prefix + 'startId', latest[0]?.id || 0);
++            }
++            warehouse = loc;
++            domain = [...selectedDomain,['create_date','>=',get(prefix+'startedAt')]];
++        }
++        async function pages(filter, fields, firstId, callback) {
++            let id = firstId;
++            while (true) {
++                const rows = await search('stock.move.line', [...filter,['id','>',id]], fields,{order:'id asc',limit:PAGE});
++                for (const row of rows) await callback(row);
++                if (rows.length < PAGE) break;
++                id = rows[rows.length-1].id;
++            }
++        }
++        async function collect() {
++            const floor = get(prefix + 'startId',0);
++            const sweep = Date.now() - get(prefix + 'sweptAt',0) > 24*3600000;
++            let cursor = get(prefix + 'cursor',floor);
++            await pages(domain, qtyFields, sweep ? floor : cursor, row => {
++                const id = identity(row);
++                if (!get(prefix+'done:'+id) && !get(prefix+'send:'+id) && !get(prefix+'raw:'+id))
++                    put(prefix+'raw:'+id,{row, retryAt:0});
++                cursor = Math.max(cursor,row.id);
++            });
++            put(prefix+'cursor',cursor);
++            if (sweep) put(prefix+'sweptAt',Date.now());
++        }
++        const dimKey = s => [s.company,s.location,s.product,s.lot,s.owner,s.pkg].join('.');
++        async function rememberCounts() {
++            if (!warehouse || !session) return;
++            const pending = await search('stock.quant', [['location_id','=',warehouse.id],['company_id','=',rel(warehouse.company_id)],
++                ['inventory_quantity_set','=',true]], ['product_id','company_id','lot_id','owner_id','package_id',
++                'inventory_quantity','inventory_diff_quantity','is_outdated','write_date'], {limit:0});
++            for (const q of pending) {
++                if (q.is_outdated || !Number.isFinite(q.inventory_quantity) || !Number.isFinite(q.inventory_diff_quantity)) continue;
++                const dims={product:rel(q.product_id),company:rel(q.company_id),location:warehouse.id,lot:rel(q.lot_id),owner:rel(q.owner_id),pkg:rel(q.package_id)};
++                const k = prefix+'draft:'+dimKey(dims);
++                put(k,{time:Date.now()+serverOffset, writeDate:q.write_date, counted:q.inventory_quantity, before:q.inventory_quantity-q.inventory_diff_quantity});
++            }
++        }
++        async function build(raw) {
++            const scope = scopeOf(raw, warehouse.id);
++            const common = [['product_id','=',scope.product],['company_id','=',scope.company],['lot_id','=',scope.lot],['owner_id','=',scope.owner]];
++            const quantFilter = [...common,['location_id','=',scope.location],['package_id','=',scope.pkg]];
++            const move = one(await call('stock.move','read',[[rel(raw.move_id)],['date','inventory_name','state','is_inventory','scrap_id','origin_returned_move_id']]), '未找到盘点移动');
++            if (move.state !== 'done' || !move.is_inventory || move.scrap_id || move.origin_returned_move_id || isReversal(move.inventory_name)) return null;
++            const [product] = await call('product.product','read',[[scope.product],['default_code','uom_id']]);
++            if (!product?.default_code) throw Error('产品没有内部型号');
++            const [uom] = await call('uom.uom','read',[[rel(product.uom_id)],['rounding']]);
++            if (!(uom?.rounding > 0)) throw Error('产品基本单位未确认');
++            const sum = async () => (await search('stock.quant',quantFilter,['quantity'],{limit:0})).reduce((n,q) => {
++                if (!Number.isFinite(q.quantity)) throw Error('盘前库存记录不完整');
++                return n+q.quantity;
++            },0);
++            const balance = await sum();
++            const filter=[...common,['state','=','done'],['date','>=',raw.date],'|',
++                '&',['location_id','=',scope.location],['package_id','=',scope.pkg],
++                '&',['location_dest_id','=',scope.location],['result_package_id','=',scope.pkg]];
++            const history=[];
++            await pages(filter,qtyFields,0,r=>history.push(r));
++            if (Math.abs(balance-await sum()) > uom.rounding/1000) throw Error('核对期间库存有变动，稍后自动重试');
++            const draft = get(prefix+'draft:'+dimKey(scope));
++            const posted = Date.parse(raw.date.replace(' ','T')+'Z');
++            // A recent saved count can disambiguate simultaneous movements. Never reuse a draft for a later count.
++            const closeDraft = draft && draft.time <= posted+999 && posted-draft.time <= 30000 &&
++                draft.writeDate <= raw.date && history.filter(r=>r.date===raw.date && r.is_inventory).length===1;
++            return computed(raw,scope,history,balance,uom.rounding,String(product.default_code),move.date,
++                closeDraft ? draft : null);
++        }
++        function bindBus() {
++            const candidate=unsafeWindow.odoo?.loader?.modules?.get('@web/core/network/rpc')?.rpcBus;
++            if (!candidate || candidate===bus) return;
++            bus=candidate;
++            bus.addEventListener('RPC:REQUEST', ev=>{
++                const p=ev.detail?.data?.params;
++                if (relevant(p) && (p.model.startsWith('stock.inventory.') || /apply|confirm/.test(p.method)))
++                    rememberCounts().catch(()=>{});
++            });
++            bus.addEventListener('RPC:RESPONSE', ev=>{
++                const p=ev.detail?.data?.params;
++                if (!ev.detail?.error && relevant(p)) {
++                    if (p.model==='stock.quant' && /save|write|inventory_quantity/.test(p.method)) rememberCounts().catch(()=>{});
++                    schedule(50);
++                }
++            });
++        }
++        async function scan() {
++            await initialize();
++            await collect();
++            const now=Date.now();
++            const rawKeys=keys(prefix+'raw:').sort((a,b)=>Number(a.split(':').pop())-Number(b.split(':').pop()));
++            for (const k of rawKeys) {
++                const item=get(k);
++                if (!item || item.retryAt>now) continue;
++                const id=identity(item.row);
++                try {
++                    const event=await build(item.row);
++                    if (!event || qa) {
++                        put(prefix+'done:'+id,true);
++                        if (event) put('qa:lastPreview',{...event,site:location.host});
++                    } else if (!get('done:'+id)) {
++                        put('send:'+id,{event});
++                        void kickDelivery();
++                    }
++                    forget(k);
++                } catch (err) {
++                    item.retryAt=Date.now()+60000;
++                    item.error=String(err.message||err).slice(0,200);
++                    put(k,item);
++                }
++            }
++            touch(qa ? '测试库已连接，仅预览' : '已连接 HR27/库存');
++        }
++        async function tick() {
++            if (running) {requested=true;return;}
++            running=true;
++            try {
++                bindBus();
++                if (navigator.locks) await navigator.locks.request('pb-hr27-inventory-scan',{ifAvailable:true},lock=>lock ? scan() : undefined);
++                else await scan();
++            } catch(err) {touch(String(err.message||err).slice(0,200),true);}
++            finally {running=false;void kickDelivery();showProgress();if(requested){requested=false;schedule(150);}}
++        }
++        function schedule(delay) {
++            const next = Date.now() + delay;
++            if (dueAt <= next) return;
++            clearTimeout(timeout);
++            dueAt = next;
++            timeout=setTimeout(() => { dueAt = Infinity; void tick(); }, delay);
++        }
++        function status() {
++            const ack=get('lastAck'), issues=keys(prefix+'raw:').map(k=>get(k)).filter(x=>x?.error);
++            const pending=keys(prefix+'send:').map(k=>get(k));
++            const latest=get(prefix+'status');
++            const lines=[latest?.text || '正在连接 Odoo', '待写表 '+pending.length+' 条，待核对 '+issues.length+' 条'];
++            const link = get(linkKey);
++            if (link?.error) lines.push(link.error);
++            else if (link?.ok) lines.push('Google 后台已连接');
++            if (!qa && ack) lines.push('最近写入 '+ack.sku+'，第 '+ack.row+' 行');
++            if (qa && get('qa:lastPreview')) lines.push('最近预览 '+JSON.stringify(get('qa:lastPreview')));
++            for (const e of issues.slice(0,4)) lines.push('#'+e.row.id+' '+e.error);
++            for (const e of pending.filter(x=>x?.error).slice(0,3)) lines.push(e.event.sku+' '+e.error);
++            window.alert(lines.join('\n'));
++        }
++        GM_registerMenuCommand('HR27 · 同步状态',status);
++        GM_registerMenuCommand('HR27 · 立即核对',()=>{
++            for(const k of [...keys(prefix+'raw:'), ...keys(prefix+'send:')]){
++                const v=get(k);if(v)put(k,{...v,retryAt:0,directRetryAt:0});
++            }
++            schedule(0);void kickDelivery();
++        });
++        if (!qa) GM_registerMenuCommand('HR27 · 打开表格接收页',()=>openReceiver(true));
++        GM_addValueChangeListener(statePrefix + 'lastAck', showProgress);
++        addEventListener('online',()=>{schedule(0);void kickDelivery();});
++        addEventListener('pageshow',()=>schedule(100));
++        document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule(100);});
++        let lastUiCheck=0;
++        const interaction=e=>{
++            if (!/physical-inventory|inventory-adjustment/.test(location.pathname)) return;
++            if (e.type==='keydown' && e.key!=='Enter') return;
++            if (e.type==='click' && !e.target?.closest?.('button,[role=button]')) return;
++            if (Date.now()-lastUiCheck<400) return;
++            lastUiCheck=Date.now();
++            schedule(550);
++        };
++        document.addEventListener('click',interaction,true);
++        document.addEventListener('keydown',interaction,true);
++        setInterval(()=>schedule(0),60000);
++        void kickDelivery();
++        schedule(350);
++    }
++})();
+diff --git a/playbox-order-tools.user.js b/playbox-order-tools.user.js
+index 406830df89ae7208e79e3c80215e7ddf2e694653..c8f9ac069fde86dd64d7abe58a44906250b14f6f 100644
+--- a/playbox-order-tools.user.js
++++ b/playbox-order-tools.user.js
+@@ -2,5 +2,11 @@
+ // @name         Playbox Odoo - 订单工具
++// @name:zh       收银｜复制已付款订单与退款
++// @name:zh-CN    收银｜复制已付款订单与退款
++// @name:zh-Hans  收银｜复制已付款订单与退款
++// @name:es       Caja · Copiar pedidos pagados y reembolsar
++// @name:es-MX    Caja · Copiar pedidos pagados y reembolsar
++// @name:en       POS · Copy paid orders and issue refunds
+ // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
+-// @version      1.0.20
+-// @description  支持整单退款、复制已付款订单和恢复未完成的复制操作。
++// @version      1.0.21
++// @description  复制已付款订单、办理整单退款。
+ // @author       Playbox
+@@ -46,3 +52,3 @@ function startPlayboxScript() {
+ if (document.documentElement?.hasAttribute("data-pb-suite-orders")) return;
+-document.documentElement?.setAttribute("data-pb-suite-orders","1.0.20");
++document.documentElement?.setAttribute("data-pb-suite-orders","1.0.21");
+ 
+diff --git a/playbox-packaging-barcodes.user.js b/playbox-packaging-barcodes.user.js
+index d67df548a5b9b76bf51033e9f14b54f758b54b65..907801951b7e5aa94f60d26beab8218b69dc9ac9 100644
+--- a/playbox-packaging-barcodes.user.js
++++ b/playbox-packaging-barcodes.user.js
+@@ -2,5 +2,11 @@
+ // @name         Playbox Odoo - 包装条码与单位
++// @name:zh       收银｜小盒码与包装换算
++// @name:zh-CN    收银｜小盒码与包装换算
++// @name:zh-Hans  收银｜小盒码与包装换算
++// @name:es       Caja · Códigos de caja y unidades por empaque
++// @name:es-MX    Caja · Códigos de caja y unidades por empaque
++// @name:en       POS · Box barcodes and pack quantities
+ // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
+-// @version      1.0.23
+-// @description  包装条码与单位；修复启动连接与恢复提示重复读取，保留原数量和扫码保护。
++// @version      1.0.24
++// @description  扫描小盒条码并换算件数，维护小盒码对应表。
+ // @author       Playbox
+@@ -52,3 +58,3 @@ function startPlayboxScript() {
+ if (document.documentElement?.hasAttribute("data-pb-suite-packaging")) return;
+-document.documentElement?.setAttribute("data-pb-suite-packaging","1.0.23");
++document.documentElement?.setAttribute("data-pb-suite-packaging","1.0.24");
+ 
+@@ -380,3 +386,3 @@ const pbBarcodeCacheBackup = {"mappings": [{"id": "remote:16974368778592", "name
+ 
+-    const SCRIPT_VERSION = "1.0.23";
++    const SCRIPT_VERSION = "1.0.24";
+     const DEBUG_ENABLED = false;
+@@ -4142,3 +4148,3 @@ const window = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis.w
+     if (window.PBCartUnit) return;
+-    const VERSION = "1.0.23";
++    const VERSION = "1.0.24";
+     // Existing Playbox launchers use 2147483000; keep this dialog and its errors above that fixed layer.
+diff --git a/playbox-products-cart.user.js b/playbox-products-cart.user.js
+index 891b89e66c78370858d505a3ec170359c769ccd8..0f1c2981caa32681f515a84bf0445d72c59b5a0f 100644
+--- a/playbox-products-cart.user.js
++++ b/playbox-products-cart.user.js
+@@ -2,5 +2,11 @@
+ // @name         Playbox Odoo - 商品与购物车
++// @name:zh       收银｜购物车分组与商品库存
++// @name:zh-CN    收银｜购物车分组与商品库存
++// @name:zh-Hans  收银｜购物车分组与商品库存
++// @name:es       Caja · Carrito por grupos y existencias
++// @name:es-MX    Caja · Carrito por grupos y existencias
++// @name:en       POS · Grouped cart and product stock
+ // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
+-// @version      1.0.19
+-// @description  在购物车中分组显示商品、单位和库存。
++// @version      1.0.20
++// @description  分组查看购物车里的商品、单位和库存。
+ // @author       Playbox
+@@ -46,3 +52,3 @@ function startPlayboxScript() {
+ if (document.documentElement?.hasAttribute("data-pb-suite-cart")) return;
+-document.documentElement?.setAttribute("data-pb-suite-cart","1.0.19");
++document.documentElement?.setAttribute("data-pb-suite-cart","1.0.20");
+ 
+diff --git a/playbox-receipt-printing.user.js b/playbox-receipt-printing.user.js
+index a675ee10592e5a364177b0210394649d2ec7614a..d420b355e2941755876cde82b5b436c881c5d4c6 100644
+--- a/playbox-receipt-printing.user.js
++++ b/playbox-receipt-printing.user.js
+@@ -2,5 +2,11 @@
+ // @name         Playbox Odoo - 小票与打印
++// @name:zh       收银｜小票与确认单打印
++// @name:zh-CN    收银｜小票与确认单打印
++// @name:zh-Hans  收银｜小票与确认单打印
++// @name:es       Caja · Impresión de tickets y confirmaciones
++// @name:es-MX    Caja · Impresión de tickets y confirmaciones
++// @name:en       POS · Receipts and confirmation printing
+ // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
+-// @version      1.0.20
+-// @description  调整 POS 小票排版，支持确认单和收款小票打印。
++// @version      1.0.21
++// @description  排版和打印收款小票、确认单。
+ // @author       Playbox
+@@ -51,3 +57,3 @@ function startPlayboxScript() {
+ if (document.documentElement?.hasAttribute("data-pb-suite-receipt")) return;
+-document.documentElement?.setAttribute("data-pb-suite-receipt","1.0.20");
++document.documentElement?.setAttribute("data-pb-suite-receipt","1.0.21");
+ 
+diff --git a/playbox-replenishment.user.js b/playbox-replenishment.user.js
+index b0500d96bb46cd5539e5169c7571e7e9aa223f2e..1bb5d099703df31f0a12dc196e6ebd4ad398ca92 100644
+--- a/playbox-replenishment.user.js
++++ b/playbox-replenishment.user.js
+@@ -2,5 +2,11 @@
+ // @name         Playbox Odoo - 补货提醒
++// @name:zh       补货｜缺货提醒与货源
++// @name:zh-CN    补货｜缺货提醒与货源
++// @name:zh-Hans  补货｜缺货提醒与货源
++// @name:es       Resurtido · Faltantes y almacenes de origen
++// @name:es-MX    Resurtido · Faltantes y almacenes de origen
++// @name:en       Replenishment · Shortages and sources
+ // @namespace    playbox.odoo.replenishment
+-// @version      0.1.30
+-// @description  选中商品低库存提醒、门店和货源设置、共享门槛与本机显示开关；不创建调拨采购。
++// @version      0.1.31
++// @description  按门店缺货和货源优先级查看补货建议。
+ // @match        https://*/pos/ui*
+@@ -898,3 +904,3 @@ function mountWindowSize(panel, header) {
+ 
+-    const VERSION='0.1.30',PAGE=typeof unsafeWindow==='undefined'?window:unsafeWindow;
++    const VERSION='0.1.31',PAGE=typeof unsafeWindow==='undefined'?window:unsafeWindow;
+     if(PAGE.PBReplenishment)return;
+diff --git a/playbox-stock-history.user.js b/playbox-stock-history.user.js
+index 7cf7334d201eff55eadaeec2c8d6be27fb04cf86..8694f357a45a3c0f8ef2004fc81105e3a9dc9ece 100644
+--- a/playbox-stock-history.user.js
++++ b/playbox-stock-history.user.js
+@@ -2,5 +2,11 @@
+ // @name         Playbox Odoo - 历史库存查询
++// @name:zh       库存｜按日期查历史库存
++// @name:zh-CN    库存｜按日期查历史库存
++// @name:zh-Hans  库存｜按日期查历史库存
++// @name:es       Inventario · Existencias por fecha
++// @name:es-MX    Inventario · Existencias por fecha
++// @name:en       Inventory · Stock by date
+ // @namespace    playbox.stock.history
+-// @version      1.0.29
+-// @description  修复滚动时数字透过表头；历史列采用原生表格单元格与间距，保留原版数字字体配色。
++// @version      1.0.30
++// @description  在后台查看商品指定日期的历史库存。
+ // @author       Playbox
+@@ -49,3 +55,3 @@ function startPlayboxScript() {
+     if(document.documentElement.hasAttribute('pb-addon-history-instance'))return;
+-    document.documentElement.setAttribute('pb-addon-history-instance','1.0.29');
++    document.documentElement.setAttribute('pb-addon-history-instance','1.0.30');
+     const PBAddonCore119 = (function(){const module={exports:{}};
+@@ -281,3 +287,3 @@ return module.exports;})();
+ const Core = PBAddonCore119;
+-const VERSION = '1.0.29';
++const VERSION = '1.0.30';
+ const mod = name => window.odoo?.loader?.modules?.get(name);
+diff --git a/playbox-transfer.user.js b/playbox-transfer.user.js
+index 9b411423623d94baf5bc9538e1d5fcdd53830874..046d2dc372871d5a1a66d373a329a2bb16a25f24 100644
+--- a/playbox-transfer.user.js
++++ b/playbox-transfer.user.js
+@@ -2,5 +2,11 @@
+ // @name         Playbox Odoo - 快捷调货
++// @name:zh       调货｜创建内部调拨单
++// @name:zh-CN    调货｜创建内部调拨单
++// @name:zh-Hans  调货｜创建内部调拨单
++// @name:es       Traspasos · Crear un traslado interno
++// @name:es-MX    Traspasos · Crear un traslado interno
++// @name:en       Transfers · Create an internal transfer
+ // @namespace    playbox.internal.pos.transfer
+-// @version      0.2.18
+-// @description  POS 快捷调货 · Odoo 域名通用版
++// @version      0.2.19
++// @description  建内部调拨单、扫描商品和预留库存。
+ // @match        https://*/pos/ui*
+@@ -47,3 +53,3 @@ const KIND='transfer', GLOBAL='PBQuickTransfer';
+ /* Shared source copied into each independent userscript at build time. */
+-const VERSION = '0.2.18';
++const VERSION = '0.2.19';
+ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+diff --git a/playbox-ui-shortcuts.user.js b/playbox-ui-shortcuts.user.js
+index 325ae1792ca6224a1e8f3360d0610fda01c7b745..4d8a398645aef9562f72dbc6eac92966e169be66 100644
+--- a/playbox-ui-shortcuts.user.js
++++ b/playbox-ui-shortcuts.user.js
+@@ -2,5 +2,11 @@
+ // @name         Playbox Odoo - 界面与快捷操作
++// @name:zh       收银｜切单与付款快捷键
++// @name:zh-CN    收银｜切单与付款快捷键
++// @name:zh-Hans  收银｜切单与付款快捷键
++// @name:es       Caja · Atajos para pedidos y cobros
++// @name:es-MX    Caja · Atajos para pedidos y cobros
++// @name:en       POS · Order and payment shortcuts
+ // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
+-// @version      1.0.23
+-// @description  POS 键盘快捷操作和购物车件数显示。左右切换已有订单，上下选择数量和价格，支持中文和西语。
++// @version      1.0.24
++// @description  使用方向键切单、切换数量与价格，使用回车验证付款。
+ // @author       Playbox
+@@ -54,3 +60,3 @@ function startPlayboxScript() {
+ if (document.documentElement?.hasAttribute("data-pb-suite-ui")) return;
+-document.documentElement?.setAttribute("data-pb-suite-ui","1.0.23");
++document.documentElement?.setAttribute("data-pb-suite-ui","1.0.24");
+ 
+diff --git a/playbox-warehouse-routes.user.js b/playbox-warehouse-routes.user.js
+index b2d99a66b54103b93d43a508dca578b2de85bdcb..d4a542104e603a1a44a60ad4d77435445d9785ab 100644
+--- a/playbox-warehouse-routes.user.js
++++ b/playbox-warehouse-routes.user.js
+@@ -2,5 +2,11 @@
+ // @name         Playbox Odoo - 仓库路线与收藏
++// @name:zh       调货｜仓库路线与收藏
++// @name:zh-CN    调货｜仓库路线与收藏
++// @name:zh-Hans  调货｜仓库路线与收藏
++// @name:es       Traspasos · Rutas y favoritos
++// @name:es-MX    Traspasos · Rutas y favoritos
++// @name:en       Transfers · Routes and favorites
+ // @namespace    playbox.internal.transfer
+-// @version      1.0.25
+-// @description  恢复原版路线界面与尺寸，保留新版路线保护和收藏逻辑。
++// @version      1.0.26
++// @description  在后台选择常用调拨路线并保存收藏。
+ // @author       Playbox
+@@ -48,3 +54,3 @@ function startPlayboxScript() {
+     if(document.documentElement.hasAttribute('pb-addon-routes-instance'))return;
+-    document.documentElement.setAttribute('pb-addon-routes-instance','1.0.25');
++    document.documentElement.setAttribute('pb-addon-routes-instance','1.0.26');
+     const PBAddonCore119 = (function(){const module={exports:{}};
+@@ -280,3 +286,3 @@ return module.exports;})();
+ const Core = PBAddonCore119;
+-const VERSION = '1.0.25';
++const VERSION = '1.0.26';
+ const mod = name => window.odoo?.loader?.modules?.get(name);
+diff --git a/tools/package-suite.py b/tools/package-suite.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9978db8a220db98414db216d61ff2f694fe2ac8
+--- /dev/null
++++ b/tools/package-suite.py
+@@ -0,0 +1,57 @@
++"""Build public release downloads from the checkout and its localized userscript headers."""
++import io
++import re
++import runpy
++import sys
++from pathlib import Path
++from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def zip_files(entries):
++    result = io.BytesIO()
++    with ZipFile(result, 'w') as archive:
++        for name, data in entries.items():
++            info = ZipInfo(name)
++            info.create_system = 3
++            info.external_attr = 0o100644 << 16
++            archive.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=9)
++    with ZipFile(result) as archive:
++        assert archive.testzip() is None and archive.namelist() == list(entries)
++        assert all(archive.read(name) == data for name, data in entries.items())
++    return result.getvalue()
++
++
++def build(output):
++    output.mkdir(exist_ok=True, parents=True)
++    sources = sorted(ROOT.glob('playbox-*.user.js'))
++    localized = {}
++    content = {}
++    for source in sources:
++        data = source.read_bytes()
++        header = data.decode().split('// ==/UserScript==', 1)[0]
++        name = re.search(r'^// @name:zh-CN\s+([^\r\n]+)', header, re.M)[1]
++        if re.search(r'[<>:"/\\|?*\x00-\x1f]', name) or name + '.user.js' in localized.values():
++            raise ValueError('Ambiguous localized filename: '+name)
++        localized[source.stem.removeprefix('playbox-').removesuffix('.user')] = name + '.user.js'
++        content[name + '.user.js'] = data
++        (output / source.name).write_bytes(data)
++    full = 'Playbox-All-Userscripts.zip'
++    (output / full).write_bytes(zip_files(dict(sorted(content.items()))))
++    for bundle, keys in [('Playbox-Inventory-Tools.zip', ['fulfillment','replenishment','transfer']),
++                         ('Playbox-POS-Tools.zip', ['discount','transfer'])]:
++        (output / bundle).write_bytes(zip_files({localized[k]: content[localized[k]] for k in keys}))
++    hr_zip = output / 'Playbox-HR27-Stocktake.zip'
++    pack_stocktake = runpy.run_path(str(ROOT / 'hr27-stocktake/package.py'))['build']
++    pack_stocktake(hr_zip)
++    with ZipFile(hr_zip) as hr:
++        complete = {full: (output / full).read_bytes()}
++        for name in hr.namelist():
++            complete['HR27-Stocktake/' + name] = hr.read(name)
++    (output / 'Playbox-Odoo-Universal.zip').write_bytes(zip_files(complete))
++    (output / 'usage-0.2.2.txt').write_bytes((ROOT / 'usage-0.2.2.txt').read_bytes())
++
++
++if __name__ == '__main__':
++    build(Path(sys.argv[1]).resolve())

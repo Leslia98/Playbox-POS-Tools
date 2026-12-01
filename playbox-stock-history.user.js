@@ -7,8 +7,8 @@
 // @name:es-MX    Inventario · Existencias por fecha
 // @name:en       Inventory · Stock by date
 // @namespace    playbox.stock.history
-// @version      1.0.30
-// @description  在后台查看商品指定日期的历史库存。
+// @version      1.0.32
+// @description  在后台查询历史库存，或按需求补填未完成交货和内部调拨单的数量。
 // @author       Playbox
 // @license      MIT
 // @match        https://*/odoo*
@@ -53,7 +53,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
     if(document.documentElement.hasAttribute('pb-addon-history-instance'))return;
-    document.documentElement.setAttribute('pb-addon-history-instance','1.0.30');
+    document.documentElement.setAttribute('pb-addon-history-instance','1.0.32');
     const PBAddonCore119 = (function(){const module={exports:{}};
 /* New modules only. No writes to any of the nine 1.0.17 modules. */
 (function (root, factory) {
@@ -285,7 +285,7 @@ return module.exports;})();
 return module.exports;})();
 /* The builder embeds this inside each new module, after core.cjs and the unchanged language helper. */
 const Core = PBAddonCore119;
-const VERSION = '1.0.30';
+const VERSION = '1.0.32';
 const mod = name => window.odoo?.loader?.modules?.get(name);
 const services = () => window.odoo?.__WOWL_DEBUG__?.root?.env?.services;
 const plain = x => JSON.parse(JSON.stringify(x));
@@ -493,6 +493,7 @@ const store=new Core.Store(localStorage,()=>notice('storage'));
 const language=PBLanguage.create({storage:localStorage,bus:window,eventFactory:(name,detail)=>new CustomEvent(name,{detail})});
 const t=key=>DICT[key]?.[language.get()==='es-MX'?1:0]||DICT.notAvailable[language.get()==='es-MX'?1:0];
 const rpc=createRPC(),cache=new Core.Cache();
+const pendingMoveFill = createPendingMoveFill();
 let controller=null,controllerAction=null,panel=null,output=null,statusEl=null,basisEl=null,viewKey='',epoch=0,preparing=false,dragCleanup=null,renderFrame=null;
 let prefs=null,prefKey='',scopeSelection={mode:'follow'},fixedUTC=null,metadata=[],items=[],lastError='',persistDisabled=false,issueIndex=0;
 let resolvedAutoScope=null;
@@ -750,6 +751,331 @@ async function locationDialog(queryAfter=false){
 }
 function showIssues(){const bad=items.filter(i=>i.reason||i.error||i.result?.data.hand<0);const box=element('div');box.append(element('h3',t('issues')));for(const item of bad)box.append(actionButton((item.product?.display_name||'#'+item.id)+' · '+t(item.reason||item.error||'negative'),()=>detail(item)));if(!bad.length)box.append(element('p',t('empty')));historyDialog(box,t('close'));}
 function setFixed(input,value){const DateTime=window.luxon?.DateTime;if(!DateTime){notice('api');return;}const dt=DateTime.fromISO(value,{zone:environment().tz});if(!dt.isValid){notice('invalidTime');return;}fixedUTC=dt.toUTC().toFormat('yyyy-MM-dd HH:mm:ss');input.value=dt.toFormat("yyyy-MM-dd'T'HH:mm:ss");invalidate();}
+function addPendingMoveStyle() {
+    if (document.getElementById('pb-pending-move-style')) return;
+    const style=element('style',null,{id:'pb-pending-move-style'});
+    style.textContent=`
+    .pb-addon-dialog.pb-pending-moves {
+        --pm-bg:var(--body-bg,#fff); --pm-text:var(--body-color,#29343b);
+        --pm-muted:var(--text-muted,#59676e); --pm-line:var(--border-color,#d8dfe1);
+        --pm-accent:var(--o-brand-primary,#714b67);
+        --pm-tint:color-mix(in srgb,var(--pm-accent) 9%,var(--pm-bg));
+        box-sizing:border-box; width:min(900px,calc(100% - 28px)); min-width:0; max-width:none;
+        max-height:calc(100dvh - 28px); padding:0; overflow:hidden; color:var(--pm-text);
+        background:var(--pm-bg); border:1px solid var(--pm-line); border-radius:12px;
+        box-shadow:0 16px 64px #151b2138; font:inherit; font-size:14px; line-height:1.4;
+    }
+    .pb-pending-moves::backdrop {background:#17212b65}
+    .pb-pending-moves .pm-layout {display:flex;flex-direction:column;max-height:calc(100dvh - 32px);min-height:0}
+    .pb-pending-moves .pm-heading,.pb-pending-moves .pm-scope,.pb-pending-moves .pm-footer {display:flex;align-items:center;gap:12px;padding:12px 22px;flex:none}
+    .pb-pending-moves .pm-heading {justify-content:space-between;border-bottom:1px solid var(--pm-line)}
+    .pb-pending-moves h2 {margin:0;font:inherit;font-size:20px;font-weight:650}
+    .pb-pending-moves button {font:inherit;min-height:38px;border-radius:6px;border:1px solid var(--pm-line);padding:6px 12px;background:var(--pm-bg);color:var(--pm-text)}
+    .pb-pending-moves button:hover:not(:disabled) {background:var(--pm-tint)}
+    .pb-pending-moves button:disabled {opacity:.48;cursor:default}
+    .pb-pending-moves .pm-close {width:38px;flex:none;padding:0;border:0;font-size:25px;line-height:1;color:var(--pm-muted)}
+    .pb-pending-moves .pm-scope {flex-wrap:wrap;padding-bottom:5px}
+    .pb-pending-moves .pm-source {display:flex;align-items:center;gap:10px;min-width:0;margin:0;font-weight:600}
+    .pb-pending-moves select {width:auto;max-width:100%;min-width:0;min-height:38px;font:inherit;color:var(--pm-text);background-color:var(--pm-bg)}
+    .pb-pending-moves .pm-count {color:var(--pm-muted);margin-inline-start:auto;font-variant-numeric:tabular-nums}
+    .pb-pending-moves .pm-hint,.pb-pending-moves .pm-status {margin:0;padding:5px 22px 12px;overflow-wrap:anywhere}
+    .pb-pending-moves .pm-hint {font-size:13px;color:var(--pm-muted)}
+    .pb-pending-moves .pm-status:not(:empty) {margin:0 22px 10px;padding:8px 11px;background:var(--pm-tint);border-inline-start:3px solid var(--pm-accent)}
+    .pb-pending-moves .pm-status:empty,.pb-pending-moves .pm-footer:empty {display:none}
+    .pb-pending-moves .pm-list {min-height:0;overflow:auto;overscroll-behavior:contain;max-height:55dvh}
+    .pb-pending-moves .pm-table {width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;color:inherit}
+    .pb-pending-moves .pm-table th {position:sticky;top:0;z-index:1;background:color-mix(in srgb,var(--pm-text) 6%,var(--pm-bg));font-size:12px;font-weight:600;color:var(--pm-muted);text-align:start}
+    .pb-pending-moves .pm-table :is(th,td) {padding:9px 12px;border-bottom:1px solid var(--pm-line);vertical-align:middle}
+    .pb-pending-moves .pm-table :is(th,td):first-child {padding-inline-start:22px}
+    .pb-pending-moves .pm-table th:nth-child(1) {width:48%}
+    .pb-pending-moves .pm-table th:nth-child(2) {width:27%}
+    .pb-pending-moves .pm-table :is(th,td):last-child {text-align:end;padding-inline-end:22px}
+    .pb-pending-moves .pm-table:not(.pm-preview) tbody tr {cursor:pointer}
+    .pb-pending-moves .pm-table:not(.pm-preview) tbody tr:hover {background:color-mix(in srgb,var(--pm-text) 4%,var(--pm-bg))}
+    .pb-pending-moves .pm-table tbody tr:has(:checked) {background:var(--pm-tint)}
+    .pb-pending-moves .pm-item {display:flex;align-items:center;gap:12px;min-width:0}
+    .pb-pending-moves input[type=checkbox] {width:18px;height:18px;flex:0 0 auto;margin:0;accent-color:var(--pm-accent)}
+    .pb-pending-moves .pm-product,.pb-pending-moves .pm-doc {overflow-wrap:anywhere}
+    .pb-pending-moves .pm-product span,.pb-pending-moves .pm-doc small {display:block;font-size:13px;color:var(--pm-muted)}
+    .pb-pending-moves .pm-doc strong {font-size:13px;font-weight:550}
+    .pb-pending-moves .pm-amount {font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+    .pb-pending-moves .pm-amount strong {font-size:17px;color:var(--pm-accent)}
+    .pb-pending-moves .pm-arrow,.pb-pending-moves .pm-amount small {color:var(--pm-muted);padding-inline-start:5px}
+    .pb-pending-moves .pm-arrow {padding-inline-end:5px}
+    .pb-pending-moves .pm-mobile-label {display:none}
+    .pb-pending-moves .pm-footer {border-top:1px solid var(--pm-line);justify-content:space-between;flex-wrap:wrap}
+    .pb-pending-moves .pm-actions,.pb-pending-moves .pm-pager {display:flex;align-items:center;gap:8px}
+    .pb-pending-moves .pm-actions {margin-inline-start:auto}
+    .pb-pending-moves button.pm-primary {background:var(--pm-accent);color:white;border-color:var(--pm-accent);font-weight:600}
+    .pb-pending-moves button.pm-primary:hover:not(:disabled) {background:color-mix(in srgb,var(--pm-accent) 88%,black)}
+    @media(max-width:640px){
+        .pb-addon-dialog.pb-pending-moves {width:calc(100% - 12px);max-height:calc(100dvh - 12px)}
+        .pb-pending-moves .pm-layout {max-height:calc(100dvh - 16px)}
+        .pb-pending-moves .pm-heading,.pb-pending-moves .pm-scope,.pb-pending-moves .pm-footer,.pb-pending-moves .pm-hint {padding-inline:14px}
+        .pb-pending-moves .pm-status:not(:empty) {margin-inline:14px}
+        .pb-pending-moves .pm-heading,.pb-pending-moves .pm-footer {padding-block:8px}
+        .pb-pending-moves h2 {font-size:18px}
+        .pb-pending-moves .pm-table,.pb-pending-moves .pm-table tbody {display:block}
+        .pb-pending-moves .pm-table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+        .pb-pending-moves .pm-table tr {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;padding:10px 14px;border-top:1px solid var(--pm-line)}
+        .pb-pending-moves .pm-table tbody td:nth-child(n) {padding:0;border:0;text-align:start}
+        .pb-pending-moves .pm-table td:first-child {grid-column:1/-1}
+        .pb-pending-moves .pm-table .pm-doc {padding-inline-start:30px}
+        .pb-pending-moves .pm-table.pm-preview .pm-doc {padding-inline-start:0}
+        .pb-pending-moves .pm-table td.pm-amount {align-self:end;max-width:42vw;text-align:end}
+        .pb-pending-moves .pm-mobile-label {display:block;color:var(--pm-muted);font-size:11px}
+        .pb-pending-moves .pm-actions {flex:1 1 auto;justify-content:flex-end;flex-wrap:wrap}
+        .pb-pending-moves button {min-height:42px}
+    }
+    @media(max-height:520px){.pb-pending-moves .pm-heading,.pb-pending-moves .pm-scope,.pb-pending-moves .pm-footer {padding-block:4px}.pb-pending-moves .pm-hint {padding-block:2px 5px}}
+    `;
+    document.head.append(style);
+}
+function createPendingMoveFill() {
+    const sites = ['PB12','PB14','HR27','HR31','PEDIDO 31','BODEGA 12','BODEGA 27','BODEGA 31','BODEGA CUBA 63'];
+    const states = ['waiting','confirmed','partially_available','assigned'];
+    const fields = ['id','picking_id','product_id','product_uom','product_uom_qty','quantity','location_dest_id','write_date'];
+    const say = (zh,es) => language.get() === 'es-MX' ? es : zh;
+    const title = () => say('挂单补数量','Completar cantidades pendientes');
+    let launcher, opened;
+    function view() {
+        const action = services()?.action?.currentController;
+        const model = action?.action?.res_model;
+        if (model !== 'stock.quant' && model !== 'stock.move') return null;
+        const list = document.querySelector('.o_action_manager .o_list_view');
+        if (!list || (model === 'stock.quant' && !list.querySelector('th[data-name="inventory_quantity"]'))) return null;
+        return {action,model,list};
+    }
+    function updateButton() {
+        const host = view()?.list.querySelector('.o_control_panel_breadcrumbs');
+        if (!host) { launcher?.remove(); return; }
+        if (!launcher) {
+            launcher = actionButton(title(), () => open().catch(error => {
+                services()?.notification?.add(error.data?.message || error.message, {type:'warning'});
+            }));
+            launcher.className = 'btn btn-secondary text-nowrap'; launcher.dataset.pbPendingMoves = '';
+        }
+        if (launcher.textContent !== title()) launcher.textContent = title();
+        if (launcher.parentElement !== host) host.append(launcher);
+    }
+    function moveScope(root) {
+        const domain = plain(root.domain);
+        const selected = root.isDomainSelected ? [] : root.selection.map(r => r.resId);
+        if (selected.some(id => !Core.id(id))) throw Error(say('请先保存列表里的修改。','Guarda primero los cambios en la lista.'));
+        return selected.length ? [...domain,['id','in',selected]] : domain;
+    }
+    function eligibility(locationId,companies) {
+        return [
+            ['location_id','=',locationId],['company_id','in',companies],
+            ['state','in',states],['picking_id.state','in',states],['picking_code','in',['outgoing','internal']],
+            ['location_dest_id','!=',locationId],['is_inventory','=',false],['scrap_id','=',false],
+            ['product_uom_qty','>',0],['picked','=',false],['product_id.tracking','=','none'],
+        ];
+    }
+    async function open() {
+        if (opened?.isConnected) { opened.focus(); return; }
+        const v = view();
+        if (!v) return;
+        const controller = v.model === 'stock.move' ? currentController() : findController(v.model,'list');
+        if (v.model === 'stock.move' && !controller) throw Error(t('context'));
+        if (controller?.editedRecord || controller?.model.root.editedRecord) {
+            throw Error(say('请先保存或放弃正在编辑的行。','Guarda o descarta primero la línea que estás editando.'));
+        }
+        const env = environment(), identity = environmentKey(), orm = services().orm;
+        const root = controller?.model.root;
+        const scope = v.model === 'stock.move' ? moveScope(root) : [];
+        const scopeKey = JSON.stringify(scope);
+        const context = {...env.context};
+        const sameView = () => view()?.action === v.action && identity === environmentKey()
+            && (v.model !== 'stock.move' || JSON.stringify(moveScope(controller.model.root)) === scopeKey);
+        const box = element('div',null,{className:'pm-layout'});
+        addStyle();
+        addPendingMoveStyle();
+        const d = dialog(box,t('close')); opened = d;
+        d.classList.add('pb-pending-moves'); d.setAttribute('aria-label',title());
+        const close = d.lastElementChild;
+        close.className = 'pm-close'; close.textContent = '×'; close.title=t('close'); close.setAttribute('aria-label',t('close'));
+        const heading=element('header',null,{className:'pm-heading'});
+        heading.append(element('h2',title()),close);
+        const status = element('div','',{className:'pm-status',role:'status','aria-live':'polite'});
+        const select = element('select',null,{className:'form-select'});
+        select.append(element('option',say('选择来源库位','Elige la ubicación de origen'),{value:''}));
+        const sourceLabel=element('label',null,{className:'pm-source'});
+        sourceLabel.append(element('span',say('来源库位','Ubicación de origen')),select);
+        const scopeBar=element('div',null,{className:'pm-scope'});
+        const count=element('span','',{className:'pm-count'});
+        scopeBar.append(sourceLabel,count);
+        const help = v.model === 'stock.move'
+            ? say('沿用列表筛选和勾选。','Se usan los filtros y la selección de la lista.')
+            : '';
+        const hint=element('p',[help,say('只选已整行拿走的货。部分出货、已拣货或带批号的商品请在原单核对。','Selecciona solo líneas que ya salieron completas. Revisa salidas parciales, líneas recogidas, lotes y series en el documento.')].filter(Boolean).join(' '),{className:'pm-hint'});
+        box.append(heading,scopeBar,hint,status);
+        const grid = element('div',null,{className:'pm-list'}), controls = element('footer',null,{className:'pm-footer'});
+        box.append(grid,controls);
+        const round = mod('@web/core/utils/numbers')?.roundDecimals;
+        let digits, rows = [], selected = new Set(), site = 0, seq = 0, page = 0, saving = false;
+        let preview=null, listPage=0, ready=false;
+        const pageSize = 40;
+        const check = () => {
+            if (!d.open || !sameView()) throw Error(say('页面或筛选已变化，请重新打开。','La vista o sus filtros cambiaron. Vuelve a abrir la ventana.'));
+        };
+        const short = row => Number.isFinite(row.quantity) && Number.isFinite(row.product_uom_qty)
+            && round(row.quantity,digits) < round(row.product_uom_qty,digits);
+        const domain = () => [...scope,...eligibility(site,env.companies)];
+        const searchRows = ids => orm.searchRead('stock.move',[...domain(),['id','in',ids]],fields,{context,limit:ids.length,order:'id'});
+        const errorText = error => error?.data?.message || error?.message || t('network');
+        const name = row => relationName(row.picking_id)+' · '+relationName(row.product_id);
+        function draw() {
+            grid.replaceChildren(); controls.replaceChildren();
+            grid.scrollTop=0;
+            const visible=preview || rows;
+            count.textContent=ready ? (preview?say('将填入','Por completar'):say('待补','Pendientes'))+' · '+visible.length : '';
+            if (!visible.length) return;
+            const table = element('table',null,{className:'pm-table'}), head = table.createTHead().insertRow(), body = table.createTBody();
+            const amountLabel=say('原单 → 将填为','Actual → Final');
+            for (const label of [t('product'),say('单据 / 目的地','Documento / Destino'),amountLabel]) head.append(element('th',label,{scope:'col'}));
+            const checked = actionButton('',() => confirmRows(rows.filter(row => selected.has(row.id))));
+            const updateCount = () => {
+                checked.textContent = say('填入勾选','Completar selección')+' ('+selected.size+')';
+                checked.disabled = !selected.size;
+            };
+            for (const row of visible.slice(page*pageSize,(page+1)*pageSize)) {
+                const tr = body.insertRow(), cb = element('input',null,{type:'checkbox','aria-label':name(row)});
+                cb.checked = selected.has(row.id);
+                cb.onchange = () => { if (cb.checked) selected.add(row.id); else selected.delete(row.id); updateCount(); };
+                const product=relationName(row.product_id), parts=/^\[([^\]]+)\]\s*(.*)$/s.exec(product);
+                const item=element('div',null,{className:'pm-item'}), identity=element('div',null,{className:'pm-product'});
+                tr.insertCell().append(item);
+                if (!preview) {
+                    item.append(cb);
+                    tr.addEventListener('click',event=>{if(event.target!==cb && !window.getSelection()?.toString()) cb.click();});
+                }
+                identity.append(element('strong',parts?parts[1]:product));
+                if (parts?.[2] && parts[2]!==parts[1]) identity.append(element('span',parts[2]));
+                item.append(identity);
+                const docCell=tr.insertCell(); docCell.className='pm-doc';
+                docCell.append(element('strong',relationName(row.picking_id)),element('small',relationName(row.location_dest_id)));
+                const amounts=tr.insertCell(); amounts.className='pm-amount';
+                amounts.append(element('span',amountLabel,{className:'pm-mobile-label'}),element('span',row.quantity),element('span','→',{className:'pm-arrow','aria-hidden':'true'}),element('strong',row.product_uom_qty),element('small',relationName(row.product_uom)));
+            }
+            table.classList.toggle('pm-preview',!!preview);
+            grid.append(table);
+            if (visible.length > pageSize) {
+                const pager=element('nav',null,{className:'pm-pager','aria-label':say('分页','Paginación')});
+                const back = actionButton('‹',() => { page--; draw(); }), next = actionButton('›',() => { page++; draw(); });
+                back.disabled = page === 0; next.disabled = (page+1)*pageSize >= visible.length;
+                back.setAttribute('aria-label',say('上一页','Anterior')); next.setAttribute('aria-label',say('下一页','Siguiente'));
+                pager.append(back,element('span',(page+1)+' / '+Math.ceil(visible.length/pageSize)),next); controls.append(pager);
+            }
+            const actions=element('div',null,{className:'pm-actions'}); controls.append(actions);
+            if (preview) {
+                const back=actionButton(say('返回','Volver'),()=>{preview=null; page=listPage; select.disabled=false; status.textContent=''; draw();});
+                const submit=actionButton(say('确认填入','Confirmar cantidades'),()=>save(preview)); submit.className='pm-primary';
+                actions.append(back,submit);
+            } else {
+                updateCount(); checked.className='pm-primary';
+                actions.append(actionButton(say('全部填入','Completar todas')+' ('+rows.length+')',()=>confirmRows(rows)),checked);
+            }
+        }
+        async function loadRows(message='') {
+            const request = ++seq;
+            site = Number(select.value); rows = []; selected.clear(); preview=null; ready=false; page = 0; draw();
+            status.textContent = message;
+            if (!site) return;
+            status.textContent = message || say('正在查找挂单…','Buscando movimientos pendientes…');
+            const valid = () => request === seq && d.open && sameView();
+            try {
+                check();
+                const ids = await orm.search('stock.move',domain(),{context,order:'id'});
+                const found = [];
+                for (let offset=0; offset<ids.length; offset+=250) {
+                    if (!valid()) return;
+                    const batch = await searchRows(ids.slice(offset,offset+250));
+                    found.push(...batch.filter(short));
+                }
+                if (!valid()) return;
+                rows = found; ready=true;
+                status.textContent = [message,!rows.length && say('当前范围内没有待补的明细。','No hay líneas pendientes en esta selección.')].filter(Boolean).join(' ');
+                draw();
+            } catch (error) { if (request === seq && d.open) status.textContent = [message,errorText(error)].filter(Boolean).join(' · '); }
+        }
+        function confirmRows(targets) {
+            if (saving || !targets.length) return;
+            select.disabled = true; listPage=page; page=0; preview=targets;
+            const source = select.selectedOptions[0].textContent;
+            status.textContent = say('确认将 '+source+' 的 '+targets.length+' 行按需求填到原单？填后仍需在原单验证。','¿Completar '+targets.length+' líneas de '+source+' según la demanda? Después podrás validar el documento.');
+            draw(); controls.querySelector('.pm-actions button')?.focus();
+        }
+        async function save(targets) {
+            if (saving) return;
+            saving=true; close.disabled=true; controls.replaceChildren();
+            let confirmed=0, skipped=0, message='';
+            try {
+                for (let offset=0; offset<targets.length; offset+=50) {
+                    check();
+                    const batch=targets.slice(offset,offset+50);
+                    status.textContent=say('正在填入','Guardando')+' '+(offset+1)+'–'+(offset+batch.length)+' / '+targets.length;
+                    const fresh=new Map((await searchRows(batch.map(row=>row.id))).map(row=>[row.id,row]));
+                    const ready=batch.filter(row=>{
+                        const now=fresh.get(row.id);
+                        return now && short(now) && now.write_date===row.write_date && now.product_uom_qty===row.product_uom_qty && now.quantity===row.quantity
+                            && ['picking_id','product_uom','product_id','location_dest_id'].every(key=>relationId(now[key])===relationId(row[key]));
+                    });
+                    skipped+=batch.length-ready.length;
+                    if (!ready.length) continue;
+                    check();
+                    // Odoo saves a batch transactionally and returns the quantities in the same call.
+                    const result=await orm.call('stock.move','web_save_multi',[
+                        ready.map(row=>row.id),ready.map(row=>({quantity:row.product_uom_qty})),
+                        {quantity:{},product_uom_qty:{}},
+                    ],{context});
+                    const amounts=new Map(result.map(row=>[row.id,row]));
+                    for (const row of ready) {
+                        const saved=amounts.get(row.id);
+                        if (!saved || saved.product_uom_qty!==row.product_uom_qty || !Number.isFinite(saved.quantity) || round(saved.quantity,digits)!==round(row.product_uom_qty,digits)) {
+                            throw Error(say('请核对原单返回的数量。','Revisa la cantidad devuelta por el documento.'));
+                        }
+                        confirmed++;
+                    }
+                }
+            } catch (error) {
+                message=say('已停止，请刷新核对后再试。','Se detuvo el proceso. Actualiza y revisa antes de reintentar.')+' '+errorText(error);
+            } finally {
+                saving=false; close.disabled=false; select.disabled=false;
+            }
+            let summary=say('已核对写入 '+confirmed+' 行，已变化或跳过 '+skipped+' 行。','Guardadas y verificadas: '+confirmed+'. Cambiadas u omitidas: '+skipped+'.')+' '+message;
+            if (sameView() && controller && !controller.model.root.editedRecord) {
+                try { await controller.model.load(); } catch (error) { summary+=' '+errorText(error); }
+            }
+            if (sameView()) await loadRows(summary); else { grid.replaceChildren(); count.textContent=''; status.textContent=summary; select.disabled=true; }
+        }
+        d.addEventListener('cancel',event=>{if(saving)event.preventDefault();});
+        select.onchange=()=>loadRows();
+        try {
+            const [locations,precision] = await Promise.all([
+                orm.searchRead('stock.location',[['usage','=','internal'],['location_id.name','in',sites],['company_id','in',[false,...env.companies]]],
+                    ['complete_name','company_id'],{context:{...context,lang:'en_US'}}),
+                orm.call('decimal.precision','precision_get',['Product Unit'],{context}),
+            ]);
+            check();
+            if (!Number.isInteger(precision) || typeof round!=='function') throw Error(t('api'));
+            digits=precision;
+            const choices=locations.map(loc=>({loc,parts:loc.complete_name.split('/')}))
+                .filter(({parts})=>sites.includes(parts.at(-2)) && ['Stock','库存','Existencias'].includes(parts.at(-1)))
+                .sort((a,b)=>sites.indexOf(a.parts.at(-2))-sites.indexOf(b.parts.at(-2)));
+            for (const {loc,parts} of choices) {
+                const label=parts.at(-2)+(env.companies.length>1?' · '+relationName(loc.company_id):'');
+                select.append(element('option',label,{value:loc.id}));
+            }
+            if (!choices.length) throw Error(say('当前公司没有匹配的来源库位。','No hay ubicaciones de origen coincidentes en las empresas activas.'));
+            const linked=HistoryAuto123.explicit({},root?.domain||[]);
+            const selectedSources=new Set((root?.selection||[]).map(row=>relationId(row.data.location_id)).filter(Core.id));
+            const suggested=linked.kind==='location'?linked.id:selectedSources.size===1?[...selectedSources][0]:0;
+            if (choices.some(({loc})=>loc.id===suggested)) { select.value=String(suggested); await loadRows(); }
+        } catch(error) { status.textContent=errorText(error); }
+    }
+    return {updateButton};
+}
 function mount(){
     addStyle();addHistoryStyle();addCompactStyle();loadPrefs();restoreScope();
     panel=element('section',null,{id:'pb-history-119',className:'pb-addon-panel pbh-panel pbh-compact','aria-label':t('title')});
@@ -781,6 +1107,7 @@ function mount(){
 function unmount(){epoch++;run.stop();autoScheduler.cancel();if(renderFrame!==null)cancelAnimationFrame(renderFrame);renderFrame=null;dragCleanup?.();dragCleanup=null;panel?.remove();panel=null;removeColumns();items=[];run.items=[];controller=null;controllerAction=null;}
 function tick(){
     if(document.hidden)return;
+    pendingMoveFill.updateButton();
     const next=fingerprint();if(!next){if(panel)unmount();viewKey='';return;}
     if(next!==viewKey){const oldScope=prefKey;invalidate();viewKey=next;if(!panel||oldScope!==scopedStorageKey('history')){if(panel)unmount();viewKey=next;mount();}else restoreScope();renderResults();autoScheduler.cancel();scheduleAutomaticQuery();}
     else if(panel&&panel.dataset.pbStale!=='true'&&items.some(i=>i.result&&Date.now()-i.result.acquired>=300000))renderResults();

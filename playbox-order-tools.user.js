@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Sincronizar con Ventas, copiar y reembolsar
 // @name:en       POS · Sync orders to Sales, copy and refund
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.23
+// @version      1.0.24
 // @description  按 F11 将当前 POS 订单同步到后台销售单，支持复制已付款订单和整单退款。
 // @author       Playbox
 // @run-at       document-start
@@ -50,7 +50,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-orders")) return;
-document.documentElement?.setAttribute("data-pb-suite-orders","1.0.23");
+document.documentElement?.setAttribute("data-pb-suite-orders","1.0.24");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -685,6 +685,8 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
 }
 
     const pbSaleWrites = createSaleWriteJournal(localStorage, () => crypto.randomUUID());
+    // Playbox uses its existing MAYOREO contact for quotations from walk-in carts.
+    const PB_DEFAULT_SALE_PARTNER_ID = 53;
     function pbSaleSnapshot(order,pos) {
         const currency=order.currency || pos.currency;
         const lines=order.lines.map((l,index)=>{
@@ -708,18 +710,25 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
                 options:options.sort((a,b)=>a-b),note:cleanNoteText(l.note),customerNote:l.customer_note || "",
                 originId:l.sale_order_origin_id?.id || false,saleLineId:l.sale_order_line_id?.id || false};
         });
-        if (!order.uuid || !order.partner_id?.id || !currency?.id || !(currency.rounding>0) ||
+        const partnerId=order.partner_id ? order.partner_id.id : false;
+        if (!order.uuid || (order.partner_id && !(Number.isSafeInteger(partnerId) && partnerId>0)) || !currency?.id || !(currency.rounding>0) ||
             !Number.isFinite(order.priceIncl) || !lines.length || new Set(lines.map(l=>l.uuid)).size!==lines.length)
             throw new Error(pbUiText("无法核实客户、币种、金额或商品明细。","No se pudieron verificar el cliente, la moneda, el importe o las líneas."));
-        return {uuid:order.uuid,partnerId:order.partner_id.id,pricelistId:order.pricelist_id?.id || false,
+        return {uuid:order.uuid,partnerId,pricelistId:order.pricelist_id?.id || false,
             fiscalId:order.fiscal_position_id?.id || false,currencyId:currency.id,rounding:currency.rounding,total:order.priceIncl,
             note:getOrderGlobalNote(order),internalNote:cleanNoteText(order.internal_note),lines};
     }
-    function pbCheckSaleSnapshot(pos,order,snapshot,targetId=false,expected=null) {
+    function pbCheckSaleSnapshot(pos,order,snapshot,targetId=false,expected=null,quotePricelistId=false) {
         const changed=()=>new Error(pbUiText("当前收银单或商品已变化，请回到原单后再按 F11 核对。",
             "Cambió el pedido o sus líneas. Vuelve al pedido original y revísalo con F11."));
         if (pos.getOrder()!==order || order.finalized || order.state!=="draft" || order.payment_ids?.length) throw changed();
         const current=pbSaleSnapshot(order,pos);
+        // A previous attempt may have finished updating the cart before its local receipt was saved.
+        if (expected && current.lines.length===expected.length && current.lines.every((line,i)=>
+            line.uuid===snapshot.lines[i]?.uuid && line.originId===targetId && line.saleLineId===expected[i])) {
+            if (!snapshot.partnerId && current.partnerId===PB_DEFAULT_SALE_PARTNER_ID) current.partnerId=false;
+            if (!snapshot.pricelistId && current.pricelistId===quotePricelistId) current.pricelistId=false;
+        }
         current.lines.forEach((line,i)=>{
             if (targetId && line.originId===targetId && (!expected || expected[i]===line.saleLineId) &&
                 snapshot.lines[i]?.uuid===line.uuid) {
@@ -731,7 +740,7 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
             throw changed();
     }
     async function pbLinkSaleOrder(pos,order,saleId,snapshot) {
-        pbCheckSaleSnapshot(pos,order,snapshot,saleId);
+        const salePartnerId=snapshot.partnerId || PB_DEFAULT_SALE_PARTNER_ID;
         const origin="POS-UUID:"+order.uuid;
         const [quotes,rows]=await Promise.all([
             callOdoo("sale.order","read",[[saleId],["name","origin","state","partner_id","currency_id","pricelist_id","fiscal_position_id","amount_total","order_line"]]),
@@ -741,7 +750,7 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
         const close=(a,b,precision=1e-8)=>Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b)<=precision;
         const fail=()=>new Error(pbUiText("后台报价与原收银单明细不符，请核对后再按 F11。","La cotización no coincide con el pedido. Revisa los datos antes de volver a pulsar F11."));
         if (quotes.length!==1 || quote.id!==saleId || quote.origin!==origin || !["draft","sent"].includes(quote.state) ||
-            rel(quote.partner_id)!==snapshot.partnerId || rel(quote.currency_id)!==snapshot.currencyId ||
+            rel(quote.partner_id)!==salePartnerId || rel(quote.currency_id)!==snapshot.currencyId ||
             (snapshot.pricelistId && rel(quote.pricelist_id)!==snapshot.pricelistId) || rel(quote.fiscal_position_id)!==snapshot.fiscalId ||
             !close(quote.amount_total,snapshot.total,snapshot.rounding/2+1e-8) || rows.length!==snapshot.lines.length ||
             quote.order_line.length!==rows.length || !rows.every(r=>quote.order_line.includes(r.id))) throw fail();
@@ -754,28 +763,42 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
                 !close(r.discount,s.discount) || JSON.stringify(r.tax_ids.slice().sort((a,b)=>a-b))!==JSON.stringify(s.taxes)) throw fail();
             return r.id;
         });
+        const quotePricelistId=rel(quote.pricelist_id);
+        pbCheckSaleSnapshot(pos,order,snapshot,saleId,expected,quotePricelistId);
         // Load related records through pos_sale without invoking settleSO, which would add new cart lines.
         await pos.data.callRelated("sale.order","load_sale_order_from_pos",[saleId,pos.config.id],{},false);
         await Promise.all([pos.data.read("sale.order",[saleId]),pos.data.read("sale.order.line",expected)]);
         const sale=pos.models["sale.order"].get(saleId);
         const saleLines=expected.map(id=>pos.models["sale.order.line"].get(id));
-        if (!sale || !["draft","sent"].includes(sale.state) || sale.partner_id?.id!==snapshot.partnerId ||
+        if (!sale || !["draft","sent"].includes(sale.state) || sale.partner_id?.id!==salePartnerId ||
+            (sale.fiscal_position_id?.id || false)!==snapshot.fiscalId || (sale.pricelist_id?.id || false)!==quotePricelistId ||
             !saleLines.every((sol,i)=>sol && sale.order_line.some(l=>l.id===sol.id) &&
                 sol.product_id?.id===snapshot.lines[i].productId && close(sol.product_uom_qty,snapshot.lines[i].qty) &&
                 close(sol.price_unit,snapshot.lines[i].price) && close(sol.discount,snapshot.lines[i].discount))) throw fail();
-        pbCheckSaleSnapshot(pos,order,snapshot,saleId,expected);
+        pbCheckSaleSnapshot(pos,order,snapshot,saleId,expected,quotePricelistId);
+        const beforeOrder={partner_id:order.partner_id || false, fiscal_position_id:order.fiscal_position_id || false,
+            pricelist_id:order.pricelist_id || false, to_invoice:order.to_invoice};
         const updates=order.lines.map((line,i)=>({line,sol:saleLines[i],before:{sale_order_origin_id:line.sale_order_origin_id || false,
-            sale_order_line_id:line.sale_order_line_id || false}}));
-        const changed=[];
+            sale_order_line_id:line.sale_order_line_id || false,price_type:line.price_type,price_unit:line.price_unit,discount:line.discount}}));
+        const needsBinding=updates.some(({line,sol})=>line.sale_order_origin_id?.id!==saleId || line.sale_order_line_id?.id!==sol.id || line.price_type!=="automatic");
+        let headerTouched=false;
         try {
             for (const item of updates) {
-                if (item.before.sale_order_origin_id?.id===sale.id && item.before.sale_order_line_id?.id===item.sol.id) continue;
-                changed.push(item);
-                item.line.update({sale_order_origin_id:sale,sale_order_line_id:item.sol});
-                if (item.line.sale_order_origin_id?.id!==sale.id || item.line.sale_order_line_id?.id!==item.sol.id) throw fail();
+                // Native settlement fixes the quoted price before applying the customer's price list.
+                if (item.before.sale_order_origin_id?.id!==saleId || item.before.sale_order_line_id?.id!==item.sol.id || item.before.price_type!=="automatic")
+                    item.line.update({sale_order_origin_id:sale,sale_order_line_id:item.sol,price_type:"automatic"});
             }
+            if (needsBinding || order.partner_id?.id!==salePartnerId) {
+                headerTouched=true;
+                order.setPartner(sale.partner_id);
+                order.update({fiscal_position_id:sale.fiscal_position_id || false});
+                if (sale.pricelist_id) order.setPricelist(sale.pricelist_id);
+            }
+            if (order.partner_id?.id!==salePartnerId || updates.some(({line,sol})=>line.sale_order_origin_id?.id!==saleId || line.sale_order_line_id?.id!==sol.id || line.price_type!=="automatic")) throw fail();
+            pbCheckSaleSnapshot(pos,order,snapshot,saleId,expected,quotePricelistId);
         } catch (error) {
-            for (const item of changed.reverse()) item.line.update(item.before);
+            if (headerTouched) order.update(beforeOrder);
+            for (const item of updates.slice().reverse()) item.line.update(item.before);
             throw error;
         }
         return quote.name;
@@ -886,6 +909,7 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
     const pos=window.posmodel, o=pos?.getOrder?.();
     if (!o) return showAlert(pbUiPair("未找到当前 POS 订单。","No se encontró el pedido del POS."), pbUiPair("未就绪","Aún no está listo"));
     if (!pos.models?.["sale.order"]?.get || !pos.models?.["sale.order.line"]?.get || !pos.data?.callRelated ||
+        typeof o.setPartner!=="function" || typeof o.setPricelist!=="function" ||
         !pos.config?.id || !o.uuid || !o.lines.every(line=>typeof line.update==="function" &&
             "sale_order_origin_id" in line && "sale_order_line_id" in line))
         return showAlert(pbUiText("本 POS 未加载 Odoo 原生销售单关联模型。","Este POS no ha cargado los modelos de ventas vinculadas de Odoo."));
@@ -896,11 +920,6 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
     const originValue = o.uuid ? `POS-UUID:${o.uuid}` : (o.name || "POS");
 
     if (!o.lines.length) return showAlert(pbUiText("当前订单为空。","El pedido está vacío."));
-    if (!o.partner_id) {
-        if (typeof pos.selectPartner!=="function") return showAlert(pbUiText("请先在收银单选择客户。","Selecciona primero un cliente en el POS."));
-        const selected=await pos.selectPartner(o);
-        if (!selected || pos.getOrder()!==o || o.partner_id?.id!==selected.id) return;
-    }
     const snapshot=pbSaleSnapshot(o,pos);
     if (!await pbCanStartSaleWrite(o, originValue)) return;
     const pbSaleBaseline = pbSaleWrites.read(o.uuid);
@@ -965,7 +984,7 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
 
     if (!orderLines.length) return showAlert(pbUiPair("当前订单为空。","El pedido está vacío."), pbUiPair("提示","Aviso"));
 
-    const baseVals = { partner_id: snapshot.partnerId, origin: originValue, fiscal_position_id:snapshot.fiscalId };
+    const baseVals = { partner_id: snapshot.partnerId || PB_DEFAULT_SALE_PARTNER_ID, origin: originValue, fiscal_position_id:snapshot.fiscalId };
     if (o.pricelist_id?.id) baseVals.pricelist_id = o.pricelist_id.id;
 
     const attached=new Set(o.lines.map(l=>l.sale_order_origin_id?.id).filter(Boolean));

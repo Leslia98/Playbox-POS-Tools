@@ -7,22 +7,22 @@
 // @name:es-MX    Caja · Sincronizar con Ventas, copiar y reembolsar
 // @name:en       POS · Sync orders to Sales, copy and refund
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.22
+// @version      1.0.23
 // @description  按 F11 将当前 POS 订单同步到后台销售单，支持复制已付款订单和整单退款。
 // @author       Playbox
 // @run-at       document-start
-// @match        https://*/pos/ui*
+// @match        https://pb-11-23.odoo.com/pos/ui*
 // @noframes
 // @grant        none
-// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-order-tools.user.js
-// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-order-tools.user.js
+// @updateURL    none
+// @downloadURL  none
 // ==/UserScript==
 
 (function () {
 'use strict';
 
 const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
-if (window.top !== window.self || location.protocol !== "https:" || !posPage) return;
+if (window.top !== window.self || location.origin !== "https://pb-11-23.odoo.com" || !posPage) return;
 // Backend service endpoints and sign-in pages are outside the Odoo application.
 if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
 
@@ -50,7 +50,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-orders")) return;
-document.documentElement?.setAttribute("data-pb-suite-orders","1.0.22");
+document.documentElement?.setAttribute("data-pb-suite-orders","1.0.23");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -671,19 +671,149 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
     return {
         read,
         unresolved:record=>record && ["prepared","unknown"].includes(record.status),
-        begin(uuid,method,serverId=null) {
+        begin(uuid,method,serverId=null,linkSnapshot=null) {
             const prior=read(uuid);
             if(prior && ["prepared","unknown"].includes(prior.status)) throw new Error("Previous sales write needs review");
             if(!["create","write"].includes(method)) throw new Error("Unsupported sales mutation");
-            return save({schema:1,orderUuid:uuid,operationId:makeId(),method,serverId,status:"prepared",createdAt:now()});
+            return save({schema:1,orderUuid:uuid,operationId:makeId(),method,serverId,status:"prepared",createdAt:now(),linkSnapshot});
         },
         confirm:(record,serverId)=>update(record,{status:"confirmed",serverId,confirmedAt:now()}),
         uncertain:(record,serverId=null)=>update(record,{status:"unknown",serverId:serverId||record.serverId,failedAt:now()}),
-        acknowledge:record=>update(record,{status:"reviewed",reviewedAt:now()})
+        acknowledge:record=>update(record,{status:"reviewed",reviewedAt:now()}),
+        linked:record=>update(record,{linkSnapshot:null,linkedAt:now()})
     };
 }
 
     const pbSaleWrites = createSaleWriteJournal(localStorage, () => crypto.randomUUID());
+    function pbSaleSnapshot(order,pos) {
+        const currency=order.currency || pos.currency;
+        const lines=order.lines.map((l,index)=>{
+            if (!l.uuid || !Number.isSafeInteger(l.product_id?.id) || !Number.isSafeInteger(l.product_id.uom_id?.id) ||
+                !Array.isArray(l.tax_ids) || !Number.isFinite(l.qty) || l.qty<=0 ||
+                !Number.isFinite(l.price_unit) || !Number.isFinite(l.discount || 0) || l.refunded_orderline_id ||
+                l.combo_item_id || l.combo_parent_id || l.combo_line_ids?.length || l.custom_attribute_value_ids?.length ||
+                l.down_payment_details?.length) throw new Error(pbUiText(
+                "此单包含未能逐行对应的商品、组合、自定义属性、预付款或退货。请使用 Odoo 的销售单结算。",
+                "No se pueden vincular todas las líneas de este pedido. Utiliza la liquidación de ventas de Odoo."));
+            const taxes=order.fiscal_position_id ? order.fiscal_position_id.getTaxesAfterFiscalPosition(l.tax_ids) : l.tax_ids;
+            const skuAttributes=new Set(l.product_id.product_template_attribute_value_ids?.map(a=>a.id));
+            const options=[];
+            for (const attr of l.attribute_value_ids || []) {
+                if (skuAttributes.has(attr.id)) continue;
+                if (attr.attribute_id?.create_variant==="no_variant" && Number.isSafeInteger(attr.id) && !attr.is_custom) options.push(attr.id);
+                else throw new Error(pbUiText("无法核实这项商品规格对应的销售属性，请使用 Odoo 原生结算。","No se pudo verificar la variante de esta línea. Utiliza la liquidación de Odoo."));
+            }
+            return {uuid:l.uuid,sequence:(index+1)*10,productId:l.product_id.id,uomId:l.product_id.uom_id.id,
+                qty:l.qty,price:l.price_unit,discount:l.discount || 0,taxes:taxes.map(t=>t.id).sort((a,b)=>a-b),
+                options:options.sort((a,b)=>a-b),note:cleanNoteText(l.note),customerNote:l.customer_note || "",
+                originId:l.sale_order_origin_id?.id || false,saleLineId:l.sale_order_line_id?.id || false};
+        });
+        if (!order.uuid || !order.partner_id?.id || !currency?.id || !(currency.rounding>0) ||
+            !Number.isFinite(order.priceIncl) || !lines.length || new Set(lines.map(l=>l.uuid)).size!==lines.length)
+            throw new Error(pbUiText("无法核实客户、币种、金额或商品明细。","No se pudieron verificar el cliente, la moneda, el importe o las líneas."));
+        return {uuid:order.uuid,partnerId:order.partner_id.id,pricelistId:order.pricelist_id?.id || false,
+            fiscalId:order.fiscal_position_id?.id || false,currencyId:currency.id,rounding:currency.rounding,total:order.priceIncl,
+            note:getOrderGlobalNote(order),internalNote:cleanNoteText(order.internal_note),lines};
+    }
+    function pbCheckSaleSnapshot(pos,order,snapshot,targetId=false,expected=null) {
+        const changed=()=>new Error(pbUiText("当前收银单或商品已变化，请回到原单后再按 F11 核对。",
+            "Cambió el pedido o sus líneas. Vuelve al pedido original y revísalo con F11."));
+        if (pos.getOrder()!==order || order.finalized || order.state!=="draft" || order.payment_ids?.length) throw changed();
+        const current=pbSaleSnapshot(order,pos);
+        current.lines.forEach((line,i)=>{
+            if (targetId && line.originId===targetId && (!expected || expected[i]===line.saleLineId) &&
+                snapshot.lines[i]?.uuid===line.uuid) {
+                line.originId=snapshot.lines[i].originId;
+                line.saleLineId=snapshot.lines[i].saleLineId;
+            }
+        });
+        if (JSON.stringify(current)!==JSON.stringify(snapshot))
+            throw changed();
+    }
+    async function pbLinkSaleOrder(pos,order,saleId,snapshot) {
+        pbCheckSaleSnapshot(pos,order,snapshot,saleId);
+        const origin="POS-UUID:"+order.uuid;
+        const [quotes,rows]=await Promise.all([
+            callOdoo("sale.order","read",[[saleId],["name","origin","state","partner_id","currency_id","pricelist_id","fiscal_position_id","amount_total","order_line"]]),
+            callOdoo("sale.order.line","search_read",[[["order_id","=",saleId]],["product_id","product_uom_id","product_uom_qty","price_unit","discount","tax_ids","sequence","display_type","is_downpayment","order_id","product_no_variant_attribute_value_ids","product_custom_attribute_value_ids"]],{order:"sequence,id"})
+        ]);
+        const quote=quotes[0],rel=value=>Array.isArray(value)?value[0]:value || false;
+        const close=(a,b,precision=1e-8)=>Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b)<=precision;
+        const fail=()=>new Error(pbUiText("后台报价与原收银单明细不符，请核对后再按 F11。","La cotización no coincide con el pedido. Revisa los datos antes de volver a pulsar F11."));
+        if (quotes.length!==1 || quote.id!==saleId || quote.origin!==origin || !["draft","sent"].includes(quote.state) ||
+            rel(quote.partner_id)!==snapshot.partnerId || rel(quote.currency_id)!==snapshot.currencyId ||
+            (snapshot.pricelistId && rel(quote.pricelist_id)!==snapshot.pricelistId) || rel(quote.fiscal_position_id)!==snapshot.fiscalId ||
+            !close(quote.amount_total,snapshot.total,snapshot.rounding/2+1e-8) || rows.length!==snapshot.lines.length ||
+            quote.order_line.length!==rows.length || !rows.every(r=>quote.order_line.includes(r.id))) throw fail();
+        const bySeq=new Map(rows.map(r=>[r.sequence,r]));
+        const expected=snapshot.lines.map(s=>{
+            const r=bySeq.get(s.sequence);
+            if (!r || r.display_type || r.is_downpayment || rel(r.order_id)!==saleId || rel(r.product_id)!==s.productId ||
+                rel(r.product_uom_id)!==s.uomId || !close(r.product_uom_qty,s.qty) || !close(r.price_unit,s.price) ||
+                r.product_custom_attribute_value_ids?.length || JSON.stringify((r.product_no_variant_attribute_value_ids || []).slice().sort((a,b)=>a-b))!==JSON.stringify(s.options) ||
+                !close(r.discount,s.discount) || JSON.stringify(r.tax_ids.slice().sort((a,b)=>a-b))!==JSON.stringify(s.taxes)) throw fail();
+            return r.id;
+        });
+        // Load related records through pos_sale without invoking settleSO, which would add new cart lines.
+        await pos.data.callRelated("sale.order","load_sale_order_from_pos",[saleId,pos.config.id],{},false);
+        await Promise.all([pos.data.read("sale.order",[saleId]),pos.data.read("sale.order.line",expected)]);
+        const sale=pos.models["sale.order"].get(saleId);
+        const saleLines=expected.map(id=>pos.models["sale.order.line"].get(id));
+        if (!sale || !["draft","sent"].includes(sale.state) || sale.partner_id?.id!==snapshot.partnerId ||
+            !saleLines.every((sol,i)=>sol && sale.order_line.some(l=>l.id===sol.id) &&
+                sol.product_id?.id===snapshot.lines[i].productId && close(sol.product_uom_qty,snapshot.lines[i].qty) &&
+                close(sol.price_unit,snapshot.lines[i].price) && close(sol.discount,snapshot.lines[i].discount))) throw fail();
+        pbCheckSaleSnapshot(pos,order,snapshot,saleId,expected);
+        const updates=order.lines.map((line,i)=>({line,sol:saleLines[i],before:{sale_order_origin_id:line.sale_order_origin_id || false,
+            sale_order_line_id:line.sale_order_line_id || false}}));
+        const changed=[];
+        try {
+            for (const item of updates) {
+                if (item.before.sale_order_origin_id?.id===sale.id && item.before.sale_order_line_id?.id===item.sol.id) continue;
+                changed.push(item);
+                item.line.update({sale_order_origin_id:sale,sale_order_line_id:item.sol});
+                if (item.line.sale_order_origin_id?.id!==sale.id || item.line.sale_order_line_id?.id!==item.sol.id) throw fail();
+            }
+        } catch (error) {
+            for (const item of changed.reverse()) item.line.update(item.before);
+            throw error;
+        }
+        return quote.name;
+    }
+    async function pbRewriteCommands(pos,order,id,commands,snapshot) {
+        const linked=await callOdoo("pos.order.line","search_read",[[["sale_order_origin_id","=",id]],["order_id"]]);
+        if (linked.some(line=>!Number.isSafeInteger(order.id) || line.order_id?.[0]!==order.id))
+            throw new Error(pbUiText("另一张收银单已关联此销售单，请先查看原单。","Otra orden de caja ya está vinculada a esta venta."));
+        const [sale]=await callOdoo("sale.order","read",[[id],["origin","state","order_line"]]);
+        if (!sale || sale.origin!=="POS-UUID:"+order.uuid || !["draft","sent"].includes(sale.state))
+            throw new Error(pbUiText("销售单已变化，请重新核对。","La venta cambió. Vuelve a revisarla."));
+        pbCheckSaleSnapshot(pos,order,snapshot);
+        const keep=new Set();
+        const updates=commands.map((command,index)=>{
+            const row=order.lines[index], old=row.sale_order_line_id?.id;
+            if (!old || row.sale_order_origin_id?.id!==id || !sale.order_line.includes(old)) return command;
+            if (keep.has(old)) throw new Error(pbUiText("多项商品指向同一销售行，请在后台核对。","Varias líneas del POS apuntan a la misma línea de venta."));
+            keep.add(old);
+            return [1,old,command[2]];
+        });
+        return [...sale.order_line.filter(old=>!keep.has(old)).map(old=>[2,old,0]),...updates];
+    }
+    async function pbFinishSaleLink(pos,order,id,snapshot) {
+        return navigator.locks.request("pb-suite:sale-write:"+order.uuid,()=>pbFinishLockedSaleLink(pos,order,id,snapshot));
+    }
+    async function pbFinishLockedSaleLink(pos,order,id,snapshot) {
+        const record=pbSaleWrites.read(order.uuid);
+        if (record?.serverId!==id || record.status!=="confirmed")
+            throw new Error(pbUiText("销售单写入记录已变化，请重新核对。","El registro del envío cambió. Revisa la venta."));
+        try {
+            const name=await pbLinkSaleOrder(pos,order,id,snapshot);
+            pbSaleWrites.linked(record);
+            return name;
+        } catch (err) {
+            throw new Error(pbUiText("销售单已保存，但还未核实与这张收银单的原生关联。回到原商品页按 F11 可重试关联同一张销售单。",
+                "La venta ya se guardó, pero su vínculo con este pedido no está verificado. Vuelve al pedido original y pulsa F11 para reintentar el vínculo.")+"\n"+err.message);
+        }
+    }
     async function pbCanStartSaleWrite(order, origin) {
         let journal;
         try { journal=pbSaleWrites.read(order.uuid); }
@@ -720,16 +850,17 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
         }
         return false;
     }
-    async function pbCommitSaleWrite(order,method,args,expectedVersion) {
+    async function pbCommitSaleWrite(order,method,args,expectedVersion,snapshot) {
         if(!navigator.locks?.request) throw new Error(pbUiText(
             "浏览器无法锁定本次销售单写入，已停止提交。","El navegador no puede bloquear este envío; no se enviaron cambios."));
         return navigator.locks.request("pb-suite:sale-write:"+order.uuid,async()=>{
             const latest=pbSaleWrites.read(order.uuid);
+            pbCheckSaleSnapshot(window.posmodel,order,snapshot);
             if((latest?.operationId||null)!==expectedVersion || order.finalized || (order.state && order.state!=="draft"))
                 throw new Error(pbUiText("订单或提交记录已变化，请重新核对后操作。","Cambió el pedido o el registro de envío. Revísalo de nuevo."));
             const knownId=method==="write"?Number(args[0]?.[0]):null;
             let journal;
-            try { journal=pbSaleWrites.begin(order.uuid,method,knownId); }
+            try { journal=pbSaleWrites.begin(order.uuid,method,knownId,snapshot); }
             catch(error) { throw new Error(pbUiText("无法保存提交记录或上次提交仍待核对，本次未发送。","No se guardó el registro o hay un envío pendiente de revisión. No se envió nada.")); }
             let serverId=knownId;
             try {
@@ -752,19 +883,41 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
     }
 
   async function syncLogic() {
-    if (typeof window.posmodel === 'undefined') return showAlert(pbUiPair("未检测到 posmodel 对象。\n页面可能未加载完成。","El POS aún no está listo. Espera a que termine de cargar."), pbUiPair("错误","Error"));
-    if (!posmodel.selectedOrder) return showAlert(pbUiPair("未找到 POS 订单。","No se encontró el pedido del POS."), pbUiPair("未就绪","Aún no está listo"));
-
-    const o = posmodel.selectedOrder;
+    const pos=window.posmodel, o=pos?.getOrder?.();
+    if (!o) return showAlert(pbUiPair("未找到当前 POS 订单。","No se encontró el pedido del POS."), pbUiPair("未就绪","Aún no está listo"));
+    if (!pos.models?.["sale.order"]?.get || !pos.models?.["sale.order.line"]?.get || !pos.data?.callRelated ||
+        !pos.config?.id || !o.uuid || !o.lines.every(line=>typeof line.update==="function" &&
+            "sale_order_origin_id" in line && "sale_order_line_id" in line))
+        return showAlert(pbUiText("本 POS 未加载 Odoo 原生销售单关联模型。","Este POS no ha cargado los modelos de ventas vinculadas de Odoo."));
     // 固定本次操作的订单对象；异步返回不得改写后来选中的订单。
-    if (o.finalized || (o.state && o.state !== "draft")) {
+    if (o.finalized || o.state !== "draft" || o.payment_ids?.length) {
         return showAlert(pbUiPair("当前订单已完成或不可编辑，不能同步覆盖。","El pedido está terminado o no se puede editar; no se sobrescribirá."), pbUiPair("无法同步","No se puede sincronizar"));
     }
     const originValue = o.uuid ? `POS-UUID:${o.uuid}` : (o.name || "POS");
 
+    if (!o.lines.length) return showAlert(pbUiText("当前订单为空。","El pedido está vacío."));
+    if (!o.partner_id) {
+        if (typeof pos.selectPartner!=="function") return showAlert(pbUiText("请先在收银单选择客户。","Selecciona primero un cliente en el POS."));
+        const selected=await pos.selectPartner(o);
+        if (!selected || pos.getOrder()!==o || o.partner_id?.id!==selected.id) return;
+    }
+    const snapshot=pbSaleSnapshot(o,pos);
     if (!await pbCanStartSaleWrite(o, originValue)) return;
     const pbSaleBaseline = pbSaleWrites.read(o.uuid);
     if (pbSaleWrites.unresolved(pbSaleBaseline)) { await pbCanStartSaleWrite(o, originValue); return; }
+    if (pbSaleBaseline?.status==="confirmed" && pbSaleBaseline.linkSnapshot) {
+        const choice=await showChoice(pbUiText("上次已保存销售单，但还需要核对关联。","La venta ya se guardó. Falta verificar el vínculo."),[
+            {label:pbUiText("重试关联原销售单","Reintentar vínculo"),value:"link",primary:true},
+            {label:pbUiText("重新同步当前明细","Revisar y sincronizar cambios"),value:"revise",secondary:true},
+            {label:pbUiText("关闭","Cerrar"),value:"close",secondary:true}
+        ],pbUiText("核对销售单关联","Verificar vínculo"));
+        if(choice==="link") {
+            const name=await withLoading(()=>pbFinishSaleLink(pos,o,pbSaleBaseline.serverId,pbSaleBaseline.linkSnapshot));
+            await showAlert(pbUiText("已关联销售单 ","Venta vinculada: ")+name);
+            return;
+        }
+        if(choice!=="revise")return;
+    }
     const pbExpectedSaleVersion = pbSaleBaseline?.operationId || null;
     const globalNote = getOrderGlobalNote(o);
     let internalNoteRaw = "";
@@ -775,9 +928,11 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
     if (globalNote) notesToPost.push(globalNote);
     if (cleanInternalNote) notesToPost.push(`[内部备注]: ${cleanInternalNote}`);
 
-    const orderLines = o.lines.map(l => {
-        if (!l.product_id?.id) return null;
-        const lineVals = { product_id: l.product_id.id, product_uom_qty: l.qty, price_unit: l.price_unit, discount: Number(l.discount || 0) };
+    pbCheckSaleSnapshot(pos,o,snapshot);
+    const orderLines = o.lines.map((l,i) => {
+        const s=snapshot.lines[i];
+        const lineVals = { sequence:s.sequence, product_id:s.productId, product_uom_id:s.uomId, product_uom_qty:s.qty,
+            price_unit:s.price, discount:s.discount, tax_ids:[[6,0,s.taxes]],product_no_variant_attribute_value_ids:[[6,0,s.options]] };
 
         let rawLineNote = l.note || "";
         if (!rawLineNote && typeof l.export_as_JSON === "function") {
@@ -810,10 +965,19 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
 
     if (!orderLines.length) return showAlert(pbUiPair("当前订单为空。","El pedido está vacío."), pbUiPair("提示","Aviso"));
 
-    const baseVals = { partner_id: o.partner_id?.id || 53, origin: originValue };
+    const baseVals = { partner_id: snapshot.partnerId, origin: originValue, fiscal_position_id:snapshot.fiscalId };
     if (o.pricelist_id?.id) baseVals.pricelist_id = o.pricelist_id.id;
 
-    const existed = await withLoading(() => callOdoo("sale.order", "search_read", [[["origin", "=", originValue]], ["name", "id", "state"]], { limit: 1, order: "id desc" }));
+    const attached=new Set(o.lines.map(l=>l.sale_order_origin_id?.id).filter(Boolean));
+    if(attached.size>1) return showAlert(pbUiText("这张收银单已关联多张销售单，请使用原生结算。","Este pedido ya abarca varias ventas. Usa la liquidación de Odoo."));
+    const attachedId=[...attached][0];
+    const preferred=pbSaleBaseline?.status==="confirmed" ? pbSaleBaseline.serverId : attachedId;
+    const existed = await withLoading(() => preferred
+        ? callOdoo("sale.order","read",[[preferred],["name","id","state","origin"]])
+        : callOdoo("sale.order","search_read",[[["origin","=",originValue]],["name","id","state","origin"]],{limit:2,order:"id desc"}));
+    if (existed.length>1 || (preferred && !existed.length) || existed.some(s=>s.origin!==originValue) ||
+        (attachedId && attachedId!==preferred && !(pbSaleBaseline?.linkSnapshot)))
+        return showAlert(pbUiText("不能唯一对应原报价单，请先在后台核对。","No se pudo identificar una sola cotización de origen. Revisa Ventas."));
 
     let finalSoId;
     if (existed && existed.length > 0) {
@@ -823,7 +987,7 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
         const createNew = await showConfirm(pbUiPair(`销售单 ${so.name} 已被取消。\n是否创建新单？`,`El pedido ${so.name} está cancelado.\n¿Deseas crear otro?`), { title: pbUiPair("订单已取消","Pedido cancelado"), confirmText: pbUiPair("创建新单","Crear otro pedido"), cancelText: pbUiPair("查看旧单","Ver pedido anterior") });
         if (createNew === null) return;
         if (createNew === false) { window.open(`/web#id=${so.id}&model=sale.order&view_type=form`, "_blank"); return; }
-        finalSoId = await withLoading(() => pbCommitSaleWrite(o, "create", [{ ...baseVals, order_line: orderLines }], pbExpectedSaleVersion));
+        finalSoId = await withLoading(() => pbCommitSaleWrite(o, "create", [{ ...baseVals, order_line: orderLines }], pbExpectedSaleVersion,snapshot));
       } else if (!["draft", "sent"].includes(state)) {
         const openIt = await showConfirm(pbUiPair(`销售单 ${so.name} 状态为已确认。\n是否打开？`,`El pedido ${so.name} está confirmado.\n¿Deseas abrirlo?`), { title: pbUiPair("无法修改","No se puede modificar"), confirmText: pbUiPair("打开订单","Abrir pedido"), cancelText: pbUiPair("关闭","Cerrar") });
         if (openIt) window.open(`/web#id=${so.id}&model=sale.order&view_type=form`, "_blank");
@@ -833,14 +997,18 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
         if (!action) return;
         if (action === "3") { window.open(`/web#id=${so.id}&model=sale.order&view_type=form`, "_blank"); return; }
         finalSoId = await withLoading(async () => {
-            if (action === "2") return await pbCommitSaleWrite(o, "create", [{ ...baseVals, order_line: orderLines }], pbExpectedSaleVersion);
-            else if (action === "1") { await pbCommitSaleWrite(o, "write", [[so.id], { ...baseVals, order_line: [[5, 0, 0], ...orderLines] }], pbExpectedSaleVersion); return so.id; }
+            if (action === "2") return await pbCommitSaleWrite(o, "create", [{ ...baseVals, order_line: orderLines }], pbExpectedSaleVersion,snapshot);
+            else if (action === "1") {
+                const changes=await pbRewriteCommands(pos,o,so.id,orderLines,snapshot);
+                await pbCommitSaleWrite(o, "write", [[so.id], { ...baseVals, order_line:changes }], pbExpectedSaleVersion,snapshot);
+                return so.id;
+            }
         });
       }
     } else {
       const ok = await showConfirm(pbUiPair("未找到关联销售单。\n是否立即创建？","No hay un pedido de venta vinculado.\n¿Deseas crearlo?"), { title: pbUiPair("新建销售单","Crear pedido de venta"), confirmText: pbUiPair("立即创建","Crear ahora"), cancelText: pbUiPair("取消","Cancelar") });
       if (!ok) return;
-      finalSoId = await withLoading(() => pbCommitSaleWrite(o, "create", [{ ...baseVals, order_line: orderLines }], pbExpectedSaleVersion));
+      finalSoId = await withLoading(() => pbCommitSaleWrite(o, "create", [{ ...baseVals, order_line: orderLines }], pbExpectedSaleVersion,snapshot));
     }
 
     if (!finalSoId) return;
@@ -861,19 +1029,9 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
         });
     }
 
+    const soName=await withLoading(()=>pbFinishSaleLink(pos,o,finalSoId,snapshot));
     await withLoading(async () => {
-        const soInfo = await callOdoo("sale.order", "read", [[finalSoId], ["name"]]);
-        const soName = soInfo[0].name;
-
-        try {
-            if (!o.finalized && (!o.state || o.state === "draft")) {
-                if (typeof o.set_client_order_ref === "function") o.set_client_order_ref(soName);
-                o.name = soName;
-                console.log("[POS Sync] 已更新发起同步的 POS 订单引用");
-            }
-        } catch(e) { console.error("反向绑定失败", e); }
-
-        const msg = pbUiPair(`销售单已保存。\n单号：${soName}${notesUnverified ? "\n部分备注结果未确认，请查看销售单消息记录；未自动重发。" : ""}`,`Pedido guardado: ${soName}${notesUnverified ? "\nHay notas sin confirmar. Revisa los mensajes del pedido; no se reenviaron." : ""}`);
+        const msg = pbUiPair(`已关联后台销售单，可在本收银单直接付款。\n单号：${soName}${notesUnverified ? "\n部分备注结果未确认，请查看销售单消息记录；未自动重发。" : ""}`,`Venta vinculada. Puedes cobrar este mismo pedido: ${soName}${notesUnverified ? "\nHay notas sin confirmar. Revisa los mensajes del pedido; no se reenviaron." : ""}`);
         const shouldOpen = await showModal({ title: pbUiPair("完成","Terminado"), message: msg, buttons: [{ label: pbUiPair("查看订单","Ver pedido"), value: true, primary: true }] });
         if (shouldOpen) window.open(`/web#id=${finalSoId}&model=sale.order&view_type=form`, "_blank");
     });

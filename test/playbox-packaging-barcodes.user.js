@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Códigos de caja y unidades por empaque
 // @name:en       POS · Box barcodes and pack quantities
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.26
+// @version      1.0.27
 // @description  扫描小盒条码并换算件数，维护小盒码对应表。
 // @author       Playbox
 // @run-at       document-start
@@ -56,7 +56,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-packaging")) return;
-document.documentElement?.setAttribute("data-pb-suite-packaging","1.0.26");
+document.documentElement?.setAttribute("data-pb-suite-packaging","1.0.27");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -384,7 +384,7 @@ const pbBarcodeCacheBackup = {"mappings": [{"id": "remote:16974368778592", "name
 (function () {
     "use strict";
 
-    const SCRIPT_VERSION = "1.0.26";
+    const SCRIPT_VERSION = "1.0.27";
     const DEBUG_ENABLED = false;
     const DEBUG_PREFIX = "PB盒码调试";
     const STORAGE_KEY = "pb_odoo_pos_box_barcode_mappings_v2";
@@ -4148,7 +4148,7 @@ const window = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis.w
 (function () {
     'use strict';
     if (window.PBCartUnit) return;
-    const VERSION = "1.0.26";
+    const VERSION = "1.0.27";
     // Existing Playbox launchers use 2147483000; keep this dialog and its errors above that fixed layer.
     const LAYERS = { modal: 2147483200, message: 2147483210 };
     const LANGUAGE_KEY = 'pb-cart-unit-language:' + location.host;
@@ -4519,7 +4519,9 @@ const window = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis.w
             const imageStyle = getComputedStyle(photo);
             available -= photo.getBoundingClientRect().width + px(imageStyle.marginLeft) + px(imageStyle.marginRight) + 6;
         }
-        const items = [toolbar, ...Array.from(stock?.children || [])].filter(item => getComputedStyle(item).display !== 'none');
+        const badges = Array.from(stock?.children || []).flatMap(item =>
+            item.classList.contains('pb-warehouse-stock') ? Array.from(item.children) : [item]);
+        const items = [toolbar, ...badges].filter(item => getComputedStyle(item).display !== 'none');
         const needed = items.reduce((sum, item) => sum + inlineWidth(item), 0) + Math.max(0, items.length - 1) * 3;
         // Fit is calculated from the normal right column, independently of the current mode.
         // Keep a small rounding allowance so font/subpixel differences cannot alternate modes.
@@ -4759,6 +4761,11 @@ body:has(.pb-cart-unit-overlay) :is(#pos-img-overlay,#pb-cart-image-preview-over
 .pb-cart-unit-overlay :focus-visible{outline:2px solid var(--pbcu-accent,#2563eb);outline-offset:2px}
 @media(pointer:coarse){.pb-cart-unit-toolbar .pb-cart-unit-trigger{min-height:44px;padding:8px 10px}.pb-cart-unit-toolbar>span{font-size:13px}}
 @media(max-width:640px){
+.product-screen .orderline.pb-cart-unit-full-row:not(.pb-inline-search-hidden):has(>.pb-cart-product-image):has(>.pb-cart-unit-full-content){display:grid!important;grid-template-columns:max-content minmax(0,1fr);column-gap:5px}
+.product-screen .orderline:has(>.pb-cart-product-image)>.pb-cart-unit-full-content{display:contents!important}
+.product-screen .orderline:has(>.pb-cart-product-image)>.pb-cart-unit-full-content>:not(.pb-cart-unit-meta){grid-column:2;min-width:0}
+.product-screen .orderline.pb-cart-unit-full-row>.pb-cart-product-image{grid-column:1;grid-row:1;width:40px!important;height:40px!important;min-width:40px!important;align-self:start!important;margin:3px 0 1px 6px!important}
+.product-screen .orderline:has(>.pb-cart-product-image)>.pb-cart-unit-full-content>.pb-cart-unit-meta{grid-column:1/-1;margin:2px 6px 4px}
 .pb-cart-unit-meta{flex-wrap:nowrap;gap:3px;align-items:center}
 .pb-cart-unit-toolbar{flex:none;gap:2px}
 .pb-cart-unit-toolbar .pb-cart-unit-trigger{min-height:21px;padding:1px 5px;font-size:12px;white-space:nowrap}

@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Carrito por grupos y existencias
 // @name:en       POS · Grouped cart and product stock
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.22
+// @version      1.0.23
 // @description  分组查看购物车里的商品、单位和库存。
 // @author       Playbox
 // @run-at       document-start
@@ -50,7 +50,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-cart")) return;
-document.documentElement?.setAttribute("data-pb-suite-cart","1.0.22");
+document.documentElement?.setAttribute("data-pb-suite-cart","1.0.23");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -265,8 +265,8 @@ const start = () => {
                 z-index: 50 !important;
                 transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease !important;
             }
-            .pb-mobile-search-toggle,.pb-stock-more,.pb-spec-mobile {display:none}
-            .pb-stock-more[hidden] {display:none!important}
+            .pb-mobile-search-toggle,.pb-spec-mobile {display:none}
+            .pb-warehouse-stock {display:contents}
             @media (max-width:640px) {
                 .pb-inline-order-search {padding:2px 5px!important;gap:4px!important;margin:3px 6px!important}
                 .pb-mobile-search-toggle {position:relative;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:6px;color:#18202b;padding:0;width:36px;height:36px;align-self:center;flex:none}
@@ -281,11 +281,12 @@ const start = () => {
                 .pb-inline-order-search[data-open="1"] .pb-cart-preview-size {width:min(32vw,135px)!important;min-width:0!important}
                 .pb-spec-long,.pos-mini-stock-display>.pb-spec-long {display:none!important}
                 .pb-spec-mobile {display:inline}
-                .pos-mini-stock-display > [data-phone-hide] {display:none!important}
-                .pos-mini-stock-display > .pb-stock-more:not([hidden]) {display:inline-flex;align-items:center;background:#f6f3f7;color:#59415e;border:1px solid #d6ced7;border-radius:4px;padding:0 4px;font:inherit;white-space:nowrap}
                 .orderline .pos-mini-stock-display {display:flex!important;min-width:0;max-width:100%;width:100%;flex-wrap:nowrap!important;gap:3px;align-items:center;overflow:hidden;margin:0}
                 .orderline .pb-cart-unit-meta>.pos-mini-stock-display {display:flex!important;flex:1 1 0;width:auto}
                 .pos-mini-stock-display > span {flex:none;white-space:nowrap}
+                .pb-warehouse-stock {display:flex;align-items:center;gap:3px;min-width:0;flex:1 1 0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+                .pb-warehouse-stock::-webkit-scrollbar {display:none}
+                .pb-warehouse-stock > span {flex:none;white-space:nowrap}
             }
             .pb-inline-order-search:focus-within {
                 background: #ffffff !important;
@@ -2387,27 +2388,6 @@ const start = () => {
     }
 
     const stockMarkup = new WeakMap();
-    const stockObserver = new ResizeObserver(entries => {
-        for (const {target} of entries) fitStockBadges(target);
-    });
-
-    function fitStockBadges(container) {
-        const more = container.querySelector(".pb-stock-more");
-        if (!more || !matchMedia("(max-width:640px)").matches || !container.clientWidth) return;
-        const badges = Array.from(container.children).filter(el => el !== more);
-        for (const badge of badges) badge.removeAttribute("data-phone-hide");
-        more.hidden = true;
-        if (container.scrollWidth <= container.clientWidth + 1) return;
-        more.hidden = false;
-        let count = 0;
-        for (const badge of badges.reverse()) {
-            if (!badge.querySelector("b")) continue;
-            badge.setAttribute("data-phone-hide","");
-            more.textContent = "+" + (++count);
-            if (container.scrollWidth <= container.clientWidth + 1) break;
-        }
-        more.hidden = !count;
-    }
 
     function mobileCaseSpec(text) {
         const sizes = new Set();
@@ -2440,29 +2420,22 @@ const start = () => {
             const escaped = String(specText).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
             html += '<span class="' + (short ? 'pb-has-case' : 'pb-spec-long') + '" style="' + specStyle + '"><span class="pb-spec-long">' + escaped + '</span><span class="pb-spec-mobile">' + short + '</span></span>';
         }
+        let warehouses = "";
         CART_TARGET_LIST.forEach(function(code) {
             var qty = (stockDict[code] !== undefined) ? Math.round(stockDict[code]) : 0;
             if (qty === 0) return;
             var color = FULL_COLOR_MAP[code] || "#7F8C8D";
             var boxStyle = "color: " + color + " !important; font-size: 12px !important; font-family: -apple-system, BlinkMacSystemFont, sans-serif !important; padding: 1px 6px; border: 1px solid " + color + "44; border-radius: 4px; background: " + color + "14; display: inline-flex; align-items: baseline; letter-spacing: 0.2px;";
             var numStyle = "font-weight: normal !important; margin-left: 3px; font-size: 12.5px !important; font-family: 'SF Pro Display', -apple-system, BlinkMacSystemFont, sans-serif !important; letter-spacing: 1px;";
-            html += '<span style="' + boxStyle + '">' + code + ':<b style="' + numStyle + '">' + qty + '</b></span>';
+            warehouses += '<span style="' + boxStyle + '">' + code + ':<b style="' + numStyle + '">' + qty + '</b></span>';
         });
+        if (warehouses) html += '<div class="pb-warehouse-stock">' + warehouses + '</div>';
         if (stockMarkup.get(container) === html) return;
         stockMarkup.set(container,html);
+        const offset = container.querySelector(".pb-warehouse-stock")?.scrollLeft || 0;
         container.innerHTML = html;
-        const more = document.createElement("button");
-        more.type = "button";
-        more.hidden = true;
-        more.className = "pb-stock-more";
-        more.setAttribute("aria-label",pbUiText("全部库存","Todas las existencias"));
-        more.onclick = e => {
-            e.stopPropagation();
-            window.alert(Array.from(container.children).filter(el => el.querySelector("b")).map(el => el.textContent).join("\n"));
-        };
-        container.append(more);
-        stockObserver.observe(container);
-        fitStockBadges(container);
+        const strip = container.querySelector(".pb-warehouse-stock");
+        if (strip && offset) strip.scrollLeft = offset;
     }
 
     var globalPidMap = {}; var fetchingPidLocks = {};

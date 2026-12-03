@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Códigos de caja y unidades por empaque
 // @name:en       POS · Box barcodes and pack quantities
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.24
+// @version      1.0.25
 // @description  扫描小盒条码并换算件数，维护小盒码对应表。
 // @author       Playbox
 // @run-at       document-start
@@ -3403,6 +3403,8 @@ function createBarcodeConfigTransaction(storage, keys) {
         const parts = bridgeStatusParts();
         const ready = ["barcode", "reader", "number", "pos", "unit"].every(part => parts.has(part));
         const status = document.documentElement?.getAttribute("data-pb-box-barcode-connection");
+        if (ready && matchMedia("(max-width:640px)").matches)
+            return t("📦 小盒码{0}", activeCount ? ` (${activeCount})` : "") + " 🟢";
         return t("📦 小盒码{0}", activeCount ? ` (${activeCount})` : "") + " · " + t(ready ? "扫码已就绪" : status === "retry" ? "扫码未连接" : "扫码连接中");
     }
 
@@ -4496,6 +4498,12 @@ const window = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis.w
     }
     function adaptMetadata(row, content, metadata, toolbar, stock) {
         const rowWidth = row.clientWidth;
+        if (matchMedia("(max-width:640px)").matches) {
+            if (row.dataset.pbUnitWide !== "0") row.dataset.pbUnitWide = "0";
+            if (layoutResize && !layoutRows.has(row)) { layoutRows.add(row); layoutResize.observe(row); }
+            metadataLayoutCache.delete(row);
+            return;
+        }
         if (!rowWidth) return; // Hidden cart: reconsider when its width becomes visible.
         const photoNode = [...row.children].find(item => item.classList.contains('pb-cart-product-image'));
         const signature = [rowWidth, photoNode?.offsetWidth || 0, toolbar.textContent, stock?.textContent || '', es()].join('\u001f');
@@ -4551,15 +4559,17 @@ const window = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis.w
         const baseName = label(line.product_id.product_tmpl_id.uom_id);
         const unitName = data?.name || baseName;
         const factor = data?.factor || 1;
-        const text = unitLabel(unitName, factor !== 1) + ' · ' + number(line.qty / factor);
+        const displayUnit = factor !== 1 && matchMedia('(max-width:640px)').matches && /caja|cart[oó]n|箱/i.test(unitName) ? t('箱','Caja') : unitLabel(unitName, factor !== 1);
+        const text = displayUnit + ' · ' + number(line.qty / factor);
         // Never write inventory-owned HTML/classes: its renderer compares innerHTML.
         // Mark only our wrapper, so its next stock refresh does not start a rewrite loop.
         const spec = stock?.firstElementChild;
-        const merged = spec?.tagName === 'SPAN' && !spec.querySelector('b') && matchingSpec(spec.textContent, unitName, factor) ? '1' : '0';
+        const fullSpec = spec?.querySelector('.pb-spec-long')?.textContent || spec?.textContent;
+        const merged = spec?.tagName === 'SPAN' && !spec.querySelector('b') && matchingSpec(fullSpec, unitName, factor) ? '1' : '0';
         if (metadata.dataset.specMerged !== merged) metadata.dataset.specMerged = merged;
         const buttonLabel = toolbar.firstChild.querySelector('.pb-cart-unit-label');
         if (buttonLabel.textContent !== text || !buttonLabel.querySelector('.pb-cart-unit-count')) {
-            const name = element('span', unitLabel(unitName, factor !== 1)); name.className = 'pb-cart-unit-name';
+            const name = element('span', displayUnit); name.className = 'pb-cart-unit-name';
             const count = element('span', number(line.qty / factor)); count.className = 'pb-cart-unit-count';
             buttonLabel.replaceChildren(name, document.createTextNode(' · '), count);
         }
@@ -4745,6 +4755,13 @@ body:has(.pb-cart-unit-overlay) :is(#pos-img-overlay,#pb-cart-image-preview-over
 .pb-cart-unit-toolbar button:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
 .pb-cart-unit-overlay :focus-visible{outline:2px solid var(--pbcu-accent,#2563eb);outline-offset:2px}
 @media(pointer:coarse){.pb-cart-unit-toolbar .pb-cart-unit-trigger{min-height:44px;padding:8px 10px}.pb-cart-unit-toolbar>span{font-size:13px}}
+@media(max-width:640px){
+.pb-cart-unit-meta{flex-wrap:nowrap;gap:3px;align-items:center}
+.pb-cart-unit-toolbar{flex:none;gap:2px}
+.pb-cart-unit-toolbar .pb-cart-unit-trigger{min-height:21px;padding:1px 5px;font-size:12px;white-space:nowrap}
+.pb-cart-unit-toolbar>span{display:none}
+.pb-cart-unit-meta[data-spec-merged="1"]>.pos-mini-stock-display>span.pb-has-case:first-child{display:inline-flex!important}
+}
 @media(max-width:480px){.pb-cart-unit-overlay section{padding:16px}.pb-cart-unit-overlay h2{font-size:18px}.pb-cart-unit-actions>button{flex:1}.pb-cart-unit-summary strong{font-size:19px}}
 `;
         document.head.append(style);

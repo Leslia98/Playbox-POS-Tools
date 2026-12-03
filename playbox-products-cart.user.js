@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Carrito por grupos y existencias
 // @name:en       POS · Grouped cart and product stock
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.20
+// @version      1.0.21
 // @description  分组查看购物车里的商品、单位和库存。
 // @author       Playbox
 // @run-at       document-start
@@ -264,6 +264,23 @@ const start = () => {
                 top: 0 !important;
                 z-index: 50 !important;
                 transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease !important;
+            }
+            .pb-mobile-search-toggle,.pb-stock-more,.pb-spec-mobile {display:none}
+            .pb-stock-more[hidden] {display:none!important}
+            @media (max-width:640px) {
+                .pb-inline-order-search {padding:3px 6px!important;gap:4px!important}
+                .pb-mobile-search-toggle {display:inline-flex;align-items:center;justify-content:center;background:transparent;border:0;padding:2px 6px;min-height:26px}
+                .pb-inline-order-search .pb-inline-search-icon,
+                .pb-inline-order-search:not([data-open="1"]) input,
+                .pb-inline-order-search:not([data-open="1"]) .pb-inline-search-clear,
+                .pb-inline-order-search[data-open="1"] > :not(input):not(.pb-mobile-search-toggle):not(.pb-inline-search-clear) {display:none!important}
+                .pb-spec-long,.pos-mini-stock-display>.pb-spec-long {display:none!important}
+                .pb-spec-mobile {display:inline}
+                .pos-mini-stock-display > [data-phone-hide] {display:none!important}
+                .pos-mini-stock-display > .pb-stock-more:not([hidden]) {display:inline-flex;align-items:center;background:#f6f3f7;color:#59415e;border:1px solid #d6ced7;border-radius:4px;padding:0 4px;font:inherit;white-space:nowrap}
+                .orderline .pos-mini-stock-display {display:flex!important;min-width:0;max-width:100%;width:100%;flex-wrap:nowrap!important;gap:3px;align-items:center;overflow:hidden;margin:0}
+                .orderline .pb-cart-unit-meta>.pos-mini-stock-display {display:flex!important;flex:1 1 0;width:auto}
+                .pos-mini-stock-display > span {flex:none;white-space:nowrap}
             }
             .pb-inline-order-search:focus-within {
                 background: #ffffff !important;
@@ -1768,11 +1785,30 @@ const start = () => {
                 '<span class="pb-inline-search-count">0 prod.</span>' +
                 '<button type="button" class="pb-inline-search-clear" title="' + pbUiText("清除搜索","Limpiar búsqueda") + '">×</button>';
 
+            const toggle = document.createElement("button");
+            toggle.type = "button";
+            toggle.className = "pb-mobile-search-toggle";
+            toggle.textContent = "🔎";
+            toggle.setAttribute("aria-label", pbUiText("搜索商品","Buscar producto"));
+            toggle.setAttribute("aria-expanded","false");
+            bar.prepend(toggle);
             container.parentNode.insertBefore(bar, container);
 
             var input = bar.querySelector("input");
             var clearBtn = bar.querySelector(".pb-inline-search-clear");
             var countEl = bar.querySelector(".pb-inline-search-count");
+            function setSearchOpen(open) {
+                bar.dataset.open = open ? "1" : "0";
+                toggle.setAttribute("aria-expanded", String(open));
+                if (open) { input.focus(); return; }
+                input.value = "";
+                pbApplySearch(container, input, countEl);
+                pbReleaseInlineSearchFocus(bar);
+            }
+            toggle.addEventListener("click", e => {
+                e.stopPropagation();
+                setSearchOpen(bar.dataset.open !== "1");
+            });
             pbEnsureCartPreviewSizeSelect(bar);
             pbEnsureTypeGroupingToggle(bar);
 
@@ -1803,6 +1839,11 @@ const start = () => {
 
                 // ESC：清空搜索
                 if (e.key === "Escape" || e.key === "Esc") {
+                    if (matchMedia("(max-width:640px)").matches) {
+                        setSearchOpen(false);
+                        e.preventDefault();
+                        return false;
+                    }
                     input.value = "";
                     pbApplySearch(container, input, countEl);
                     pbReleaseInlineSearchFocus(bar);
@@ -2003,11 +2044,14 @@ const start = () => {
         }
 
         if ((e.ctrlKey || e.metaKey) && key === "f") {
-            var input = document.querySelector(".pb-inline-order-search input");
+            var visibleBar = Array.from(document.querySelectorAll(".pb-inline-order-search")).find(bar => bar.getClientRects().length);
+            var input = visibleBar?.querySelector("input");
 
             if (input) {
                 e.preventDefault();
                 e.stopPropagation();
+                const bar = input.closest(".pb-inline-order-search");
+                if (matchMedia("(max-width:640px)").matches && bar.dataset.open !== "1") bar.querySelector(".pb-mobile-search-toggle").click();
                 input.focus();
                 input.select();
                 return false;
@@ -2037,6 +2081,7 @@ const start = () => {
     PBUI.subscribe(() => {
         document.querySelectorAll(".pb-inline-order-search").forEach(bar => {
             const input=bar.querySelector("input"),clear=bar.querySelector(".pb-inline-search-clear");
+            bar.querySelector(".pb-mobile-search-toggle")?.setAttribute("aria-label",pbUiText("搜索商品","Buscar producto"));
             if(input) input.placeholder=pbUiText("搜索商品 / SKU / 颜色","Buscar producto / SKU / color");
             if(clear) clear.title=pbUiText("清除搜索","Limpiar búsqueda");
             const select=bar.querySelector(".pb-cart-preview-size");
@@ -2297,6 +2342,39 @@ const start = () => {
         } catch(e) { specRpcCache[pid] = ""; return ""; }
     }
 
+    const stockMarkup = new WeakMap();
+    const stockObserver = new ResizeObserver(entries => {
+        for (const {target} of entries) fitStockBadges(target);
+    });
+
+    function fitStockBadges(container) {
+        const more = container.querySelector(".pb-stock-more");
+        if (!more || !matchMedia("(max-width:640px)").matches || !container.clientWidth) return;
+        const badges = Array.from(container.children).filter(el => el !== more);
+        for (const badge of badges) badge.removeAttribute("data-phone-hide");
+        more.hidden = true;
+        if (container.scrollWidth <= container.clientWidth + 1) return;
+        more.hidden = false;
+        let count = 0;
+        for (const badge of badges.reverse()) {
+            if (!badge.querySelector("b")) continue;
+            badge.setAttribute("data-phone-hide","");
+            more.textContent = "+" + (++count);
+            if (container.scrollWidth <= container.clientWidth + 1) break;
+        }
+        more.hidden = !count;
+    }
+
+    function mobileCaseSpec(text) {
+        const sizes = new Set();
+        for (const part of String(text).split(/\s*\/\s*/)) {
+            const match = part.match(/(?:\bcajas?\b|\bcart[oó]n\b|箱)\s*[:：x×(（-]?\s*(\d+(?:[.,]\d+)?)/i)
+                || part.match(/(\d+(?:[.,]\d+)?)\s*(?:pzas?\.?\s*(?:por|\/)\s*)?(?:cajas?|箱)\s*$/i);
+            if (match) sizes.add(match[1]);
+        }
+        return sizes.size ? "CAJA " + [...sizes].join(" / ") : "";
+    }
+
     function renderCartBadges(mainColEl, stockDict, specText) {
         // The unit module creates the final shared metadata row before stock
         // requests finish. Render there immediately so the badge is never
@@ -2314,7 +2392,9 @@ const start = () => {
         var html = "";
         if (specText) {
             var specStyle = "color: #2563EB !important; font-size: 11.5px !important; font-family: -apple-system, BlinkMacSystemFont, sans-serif !important; padding: 1px 6px; border: 1px solid #2563EB44; border-radius: 4px; background: #2563EB14; display: inline-flex; align-items: center; font-weight: normal;";
-            html += '<span style="' + specStyle + '">' + specText + '</span>';
+            const short = mobileCaseSpec(specText);
+            const escaped = String(specText).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+            html += '<span class="' + (short ? 'pb-has-case' : 'pb-spec-long') + '" style="' + specStyle + '"><span class="pb-spec-long">' + escaped + '</span><span class="pb-spec-mobile">' + short + '</span></span>';
         }
         CART_TARGET_LIST.forEach(function(code) {
             var qty = (stockDict[code] !== undefined) ? Math.round(stockDict[code]) : 0;
@@ -2324,7 +2404,21 @@ const start = () => {
             var numStyle = "font-weight: normal !important; margin-left: 3px; font-size: 12.5px !important; font-family: 'SF Pro Display', -apple-system, BlinkMacSystemFont, sans-serif !important; letter-spacing: 1px;";
             html += '<span style="' + boxStyle + '">' + code + ':<b style="' + numStyle + '">' + qty + '</b></span>';
         });
-        if (container.innerHTML !== html) container.innerHTML = html;
+        if (stockMarkup.get(container) === html) return;
+        stockMarkup.set(container,html);
+        container.innerHTML = html;
+        const more = document.createElement("button");
+        more.type = "button";
+        more.hidden = true;
+        more.className = "pb-stock-more";
+        more.setAttribute("aria-label",pbUiText("全部库存","Todas las existencias"));
+        more.onclick = e => {
+            e.stopPropagation();
+            window.alert(Array.from(container.children).filter(el => el.querySelector("b")).map(el => el.textContent).join("\n"));
+        };
+        container.append(more);
+        stockObserver.observe(container);
+        fitStockBadges(container);
     }
 
     var globalPidMap = {}; var fetchingPidLocks = {};

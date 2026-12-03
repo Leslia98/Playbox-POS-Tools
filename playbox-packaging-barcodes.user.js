@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Códigos de caja y unidades por empaque
 // @name:en       POS · Box barcodes and pack quantities
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.25
+// @version      1.0.26
 // @description  扫描小盒条码并换算件数，维护小盒码对应表。
 // @author       Playbox
 // @run-at       document-start
@@ -56,7 +56,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-packaging")) return;
-document.documentElement?.setAttribute("data-pb-suite-packaging","1.0.24");
+document.documentElement?.setAttribute("data-pb-suite-packaging","1.0.26");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -384,7 +384,7 @@ const pbBarcodeCacheBackup = {"mappings": [{"id": "remote:16974368778592", "name
 (function () {
     "use strict";
 
-    const SCRIPT_VERSION = "1.0.24";
+    const SCRIPT_VERSION = "1.0.26";
     const DEBUG_ENABLED = false;
     const DEBUG_PREFIX = "PB盒码调试";
     const STORAGE_KEY = "pb_odoo_pos_box_barcode_mappings_v2";
@@ -4148,7 +4148,7 @@ const window = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis.w
 (function () {
     'use strict';
     if (window.PBCartUnit) return;
-    const VERSION = "1.0.24";
+    const VERSION = "1.0.26";
     // Existing Playbox launchers use 2147483000; keep this dialog and its errors above that fixed layer.
     const LAYERS = { modal: 2147483200, message: 2147483210 };
     const LANGUAGE_KEY = 'pb-cart-unit-language:' + location.host;
@@ -4559,7 +4559,7 @@ const window = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis.w
         const baseName = label(line.product_id.product_tmpl_id.uom_id);
         const unitName = data?.name || baseName;
         const factor = data?.factor || 1;
-        const displayUnit = factor !== 1 && matchMedia('(max-width:640px)').matches && /caja|cart[oó]n|箱/i.test(unitName) ? t('箱','Caja') : unitLabel(unitName, factor !== 1);
+        const displayUnit = unitLabel(unitName, factor !== 1);
         const text = displayUnit + ' · ' + number(line.qty / factor);
         // Never write inventory-owned HTML/classes: its renderer compares innerHTML.
         // Mark only our wrapper, so its next stock refresh does not start a rewrite loop.
@@ -4567,6 +4567,9 @@ const window = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis.w
         const fullSpec = spec?.querySelector('.pb-spec-long')?.textContent || spec?.textContent;
         const merged = spec?.tagName === 'SPAN' && !spec.querySelector('b') && matchingSpec(fullSpec, unitName, factor) ? '1' : '0';
         if (metadata.dataset.specMerged !== merged) metadata.dataset.specMerged = merged;
+        const phoneSpec = spec?.querySelector('.pb-spec-mobile')?.textContent;
+        const phoneMerged = phoneSpec && matchingSpec(phoneSpec, displayUnit, factor) ? '1' : '0';
+        if (metadata.dataset.phoneSpecMerged !== phoneMerged) metadata.dataset.phoneSpecMerged = phoneMerged;
         const buttonLabel = toolbar.firstChild.querySelector('.pb-cart-unit-label');
         if (buttonLabel.textContent !== text || !buttonLabel.querySelector('.pb-cart-unit-count')) {
             const name = element('span', displayUnit); name.className = 'pb-cart-unit-name';
@@ -4760,7 +4763,8 @@ body:has(.pb-cart-unit-overlay) :is(#pos-img-overlay,#pb-cart-image-preview-over
 .pb-cart-unit-toolbar{flex:none;gap:2px}
 .pb-cart-unit-toolbar .pb-cart-unit-trigger{min-height:21px;padding:1px 5px;font-size:12px;white-space:nowrap}
 .pb-cart-unit-toolbar>span{display:none}
-.pb-cart-unit-meta[data-spec-merged="1"]>.pos-mini-stock-display>span.pb-has-case:first-child{display:inline-flex!important}
+.pb-cart-unit-meta[data-phone-spec-merged="0"]>.pos-mini-stock-display>span.pb-has-case:first-child{display:inline-flex!important}
+.pb-cart-unit-meta[data-phone-spec-merged="1"]>.pos-mini-stock-display>span.pb-has-case:first-child{display:none!important}
 }
 @media(max-width:480px){.pb-cart-unit-overlay section{padding:16px}.pb-cart-unit-overlay h2{font-size:18px}.pb-cart-unit-actions>button{flex:1}.pb-cart-unit-summary strong{font-size:19px}}
 `;

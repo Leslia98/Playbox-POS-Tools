@@ -7,7 +7,7 @@
 // @name:es-MX    Inventario · Conteos de HR27 a Google Sheets
 // @name:en       Inventory · HR27 counts to Google Sheets
 // @namespace    __PB_SCRIPT_NAMESPACE__
-// @version      1.0.3
+// @version      1.0.4
 // @downloadURL  __PB_UPDATE_URL__
 // @updateURL    __PB_UPDATE_URL__
 // @description  将 HR27 确认后的实盘数量、盘前库存同步到本站绑定的每日盘点表。
@@ -307,12 +307,22 @@ __PB_ODOO_MATCHES__
             let badge = document.getElementById('pb-hr27-sync-state');
             if (!inventoryPage()) { badge?.remove(); return; }
             if (!badge) {
-                badge = document.createElement('output');
+                let tray = document.getElementById('pb-store-stocktake-status');
+                if (!tray) {
+                    tray = document.createElement('div');
+                    tray.id = 'pb-store-stocktake-status';
+                    tray.style.cssText = 'position:fixed;bottom:10px;right:12px;z-index:1000;display:grid;justify-items:end;gap:4px;pointer-events:none';
+                    document.body.append(tray);
+                }
+                badge = document.createElement('button');
+                badge.type = 'button';
                 badge.id = 'pb-hr27-sync-state';
                 badge.setAttribute('aria-live', 'polite');
-                badge.style.cssText = 'position:fixed;bottom:10px;left:12px;z-index:1000;max-width:80vw;pointer-events:none;' +
-                    'font:13px/1.35 system-ui;padding:4px 9px;border-radius:5px;background:#f0f5f5;color:#234a48';
-                document.body.append(badge);
+                badge.title = '查看 HR27 盘点同步状态';
+                badge.style.cssText = 'max-width:75vw;pointer-events:auto;border:1px solid #bfd3d1;cursor:pointer;' +
+                    'font:13px/1.35 system-ui;padding:5px 10px;border-radius:5px;background:#f0f5f5;color:#234a48';
+                badge.addEventListener('click', status);
+                tray.append(badge);
             }
             const link = get(linkKey), ack = get('lastAck'), preview = qa && get('qa:lastPreview');
             const pending = keys(prefix + 'send:').length;
@@ -573,6 +583,8 @@ __PB_ODOO_MATCHES__
             window.alert(lines.join('\n'));
         }
         GM_registerMenuCommand('HR27 · 同步状态',status);
+        GM_registerMenuCommand('HR27 · 打开盘点表',()=>GM_openInTab(
+            'https://docs.google.com/spreadsheets/d/'+SHEET+'/edit#gid='+binding.tab, {active:true,insert:true}));
         GM_registerMenuCommand('HR27 · 立即核对',()=>{
             for(const k of [...keys(prefix+'raw:'), ...keys(prefix+'send:')]){
                 const v=get(k);if(v)put(k,{...v,retryAt:0,directRetryAt:0});

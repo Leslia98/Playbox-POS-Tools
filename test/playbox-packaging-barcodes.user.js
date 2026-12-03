@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Códigos de caja y unidades por empaque
 // @name:en       POS · Box barcodes and pack quantities
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.27
+// @version      1.0.28
 // @description  扫描小盒条码并换算件数，维护小盒码对应表。
 // @author       Playbox
 // @run-at       document-start
@@ -56,7 +56,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-packaging")) return;
-document.documentElement?.setAttribute("data-pb-suite-packaging","1.0.27");
+document.documentElement?.setAttribute("data-pb-suite-packaging","1.0.28");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -384,7 +384,7 @@ const pbBarcodeCacheBackup = {"mappings": [{"id": "remote:16974368778592", "name
 (function () {
     "use strict";
 
-    const SCRIPT_VERSION = "1.0.27";
+    const SCRIPT_VERSION = "1.0.28";
     const DEBUG_ENABLED = false;
     const DEBUG_PREFIX = "PB盒码调试";
     const STORAGE_KEY = "pb_odoo_pos_box_barcode_mappings_v2";
@@ -3178,6 +3178,14 @@ function createBarcodeConfigTransaction(storage, keys) {
                 color: #0f172a; font-weight: 800;
                 box-shadow: 0 8px 24px rgba(15,23,42,.18); cursor: pointer;
             }
+            @media(max-width:640px) {
+                #pb-box-settings-btn,#pb-box-settings-fallback {
+                    display:inline-grid;place-items:center;align-self:center;box-sizing:border-box;
+                    width:36px;height:36px;flex:0 0 36px;min-width:36px;max-width:36px;padding:0!important;
+                }
+                :is(#pb-box-settings-btn,#pb-box-settings-fallback)>.pb-box-button-label {display:none}
+                :is(#pb-box-settings-btn,#pb-box-settings-fallback)::before {content:"📦";font-size:18px;line-height:1}
+            }
             #pb-box-modal {
                 position: fixed; inset: 0; z-index: 1000000;
                 display: flex; align-items: center; justify-content: center;
@@ -3403,17 +3411,28 @@ function createBarcodeConfigTransaction(storage, keys) {
         const parts = bridgeStatusParts();
         const ready = ["barcode", "reader", "number", "pos", "unit"].every(part => parts.has(part));
         const status = document.documentElement?.getAttribute("data-pb-box-barcode-connection");
-        if (ready && matchMedia("(max-width:640px)").matches)
-            return t("📦 小盒码{0}", activeCount ? ` (${activeCount})` : "") + " 🟢";
         return t("📦 小盒码{0}", activeCount ? ` (${activeCount})` : "") + " · " + t(ready ? "扫码已就绪" : status === "retry" ? "扫码未连接" : "扫码连接中");
+    }
+
+    function labelSettingsButton(button) {
+        const label = buttonLabel();
+        const description = t("设置小盒条码对应关系") + " · " + label;
+        const text = button.querySelector(".pb-box-button-label");
+        if (text.textContent !== label) text.textContent = label;
+        if (button.title !== description) {
+            button.title = description;
+            button.setAttribute("aria-label", description);
+        }
     }
 
     function createSettingsButton(id, fallback = false) {
         const button = document.createElement("button");
         button.id = id;
         button.type = "button";
-        button.textContent = buttonLabel();
-        button.title = t("设置小盒条码对应关系");
+        const text = document.createElement("span");
+        text.className = "pb-box-button-label";
+        button.append(text);
+        labelSettingsButton(button);
         if (fallback) {
             button.id = "pb-box-settings-fallback";
         } else {
@@ -3565,11 +3584,7 @@ function createBarcodeConfigTransaction(storage, keys) {
     function updateSettingsButton() {
         for (const id of ["pb-box-settings-btn", "pb-box-settings-fallback"]) {
             const button = document.getElementById(id);
-            if (button) {
-                const label = buttonLabel();
-                if (button.textContent !== label) button.textContent = label;
-                button.title = t("设置小盒条码对应关系");
-            }
+            if (button) labelSettingsButton(button);
         }
     }
 
@@ -4148,7 +4163,7 @@ const window = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis.w
 (function () {
     'use strict';
     if (window.PBCartUnit) return;
-    const VERSION = "1.0.27";
+    const VERSION = "1.0.28";
     // Existing Playbox launchers use 2147483000; keep this dialog and its errors above that fixed layer.
     const LAYERS = { modal: 2147483200, message: 2147483210 };
     const LANGUAGE_KEY = 'pb-cart-unit-language:' + location.host;

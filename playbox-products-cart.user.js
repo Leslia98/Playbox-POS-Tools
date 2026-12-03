@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Carrito por grupos y existencias
 // @name:en       POS · Grouped cart and product stock
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.23
+// @version      1.0.24
 // @description  分组查看购物车里的商品、单位和库存。
 // @author       Playbox
 // @run-at       document-start
@@ -50,7 +50,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-cart")) return;
-document.documentElement?.setAttribute("data-pb-suite-cart","1.0.23");
+document.documentElement?.setAttribute("data-pb-suite-cart","1.0.24");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -279,6 +279,7 @@ const start = () => {
                 .pb-inline-order-search:not([data-open="1"])>:not(.pb-mobile-search-toggle),
                 .pb-inline-order-search .pb-inline-search-icon,.pb-inline-order-search .pb-inline-search-count {display:none!important}
                 .pb-inline-order-search[data-open="1"] .pb-cart-preview-size {width:min(32vw,135px)!important;min-width:0!important}
+                .pb-inline-order-search[data-open="1"] input {font-size:16px!important}
                 .pb-spec-long,.pos-mini-stock-display>.pb-spec-long {display:none!important}
                 .pb-spec-mobile {display:inline}
                 .orderline .pos-mini-stock-display {display:flex!important;min-width:0;max-width:100%;width:100%;flex-wrap:nowrap!important;gap:3px;align-items:center;overflow:hidden;margin:0}
@@ -1494,6 +1495,7 @@ const start = () => {
         function scrollNow() {
             if (
                 pbCartScrollRequests.get(container) !== requestId ||
+                (phoneCart.matches && document.activeElement?.matches(".pb-inline-order-search input")) ||
                 !document.body.contains(target) ||
                 !pbIsSearchVisible(target) ||
                 typeof target.scrollIntoView !== "function"
@@ -1836,13 +1838,14 @@ const start = () => {
             container.parentNode.insertBefore(bar, container);
 
             var input = bar.querySelector("input");
+            input.enterKeyHint = "done";
             var clearBtn = bar.querySelector(".pb-inline-search-clear");
             var countEl = bar.querySelector(".pb-inline-search-count");
             function setSearchOpen(open) {
                 bar.dataset.open = open ? "1" : "0";
                 toggle.setAttribute("aria-expanded", String(open));
                 if (headerSearchToggle?.getAttribute("aria-controls") === bar.id) headerSearchToggle.setAttribute("aria-expanded",String(open));
-                if (open) { input.focus(); return; }
+                if (open) return;
                 input.value = "";
                 pbApplySearch(container, input, countEl);
                 pbReleaseInlineSearchFocus(bar);
@@ -1895,6 +1898,12 @@ const start = () => {
 
                 // Enter：跳到第一个匹配商品
                 if (e.key === "Enter") {
+                    if (e.isComposing || e.keyCode === 229) return;
+                    if (phoneCart.matches) {
+                        e.preventDefault();
+                        pbReleaseInlineSearchFocus(bar);
+                        return;
+                    }
                     var firstHit = pbGetFirstVisualSearchHit(container);
 
                     if (firstHit) {
@@ -2097,7 +2106,7 @@ const start = () => {
                 e.stopPropagation();
                 const bar = input.closest(".pb-inline-order-search");
                 if (matchMedia("(max-width:640px)").matches && bar.dataset.open !== "1") bar.querySelector(".pb-mobile-search-toggle").click();
-                input.focus();
+                input.focus({preventScroll:true});
                 input.select();
                 return false;
             }

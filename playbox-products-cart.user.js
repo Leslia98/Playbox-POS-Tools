@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Carrito por grupos y existencias
 // @name:en       POS · Grouped cart and product stock
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.21
+// @version      1.0.22
 // @description  分组查看购物车里的商品、单位和库存。
 // @author       Playbox
 // @run-at       document-start
@@ -50,7 +50,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-cart")) return;
-document.documentElement?.setAttribute("data-pb-suite-cart","1.0.20");
+document.documentElement?.setAttribute("data-pb-suite-cart","1.0.22");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -268,12 +268,17 @@ const start = () => {
             .pb-mobile-search-toggle,.pb-stock-more,.pb-spec-mobile {display:none}
             .pb-stock-more[hidden] {display:none!important}
             @media (max-width:640px) {
-                .pb-inline-order-search {padding:3px 6px!important;gap:4px!important}
-                .pb-mobile-search-toggle {display:inline-flex;align-items:center;justify-content:center;background:transparent;border:0;padding:2px 6px;min-height:26px}
-                .pb-inline-order-search .pb-inline-search-icon,
-                .pb-inline-order-search:not([data-open="1"]) input,
-                .pb-inline-order-search:not([data-open="1"]) .pb-inline-search-clear,
-                .pb-inline-order-search[data-open="1"] > :not(input):not(.pb-mobile-search-toggle):not(.pb-inline-search-clear) {display:none!important}
+                .pb-inline-order-search {padding:2px 5px!important;gap:4px!important;margin:3px 6px!important}
+                .pb-mobile-search-toggle {position:relative;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:6px;color:#18202b;padding:0;width:36px;height:36px;align-self:center;flex:none}
+                .pb-mobile-search-toggle::before {content:"";box-sizing:content-box;width:12px;height:12px;border:2px solid currentColor;border-radius:50%;transform:translate(-2px,-2px)}
+                .pb-mobile-search-toggle::after {content:"";position:absolute;width:8px;height:2px;left:21px;top:24px;background:currentColor;transform:rotate(45deg);border-radius:2px}
+                .pb-mobile-search-toggle[aria-expanded="true"] {background:#edf3fd;color:#24569a}
+                .status-buttons:has(.pb-mobile-search-toggle) #pb-box-settings-btn {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+                .pb-inline-order-search[data-phone-docked="1"]:not([data-open="1"]),
+                .pb-inline-order-search[data-phone-docked="1"]>.pb-mobile-search-toggle,
+                .pb-inline-order-search:not([data-open="1"])>:not(.pb-mobile-search-toggle),
+                .pb-inline-order-search .pb-inline-search-icon,.pb-inline-order-search .pb-inline-search-count {display:none!important}
+                .pb-inline-order-search[data-open="1"] .pb-cart-preview-size {width:min(32vw,135px)!important;min-width:0!important}
                 .pb-spec-long,.pos-mini-stock-display>.pb-spec-long {display:none!important}
                 .pb-spec-mobile {display:inline}
                 .pos-mini-stock-display > [data-phone-hide] {display:none!important}
@@ -1761,6 +1766,40 @@ const start = () => {
         });
     }
 
+    const phoneCart = matchMedia("(max-width:640px)");
+    let headerSearchToggle;
+    function syncHeaderSearch() {
+        const bars = Array.from(document.querySelectorAll(".pb-inline-order-search"));
+        const bar = phoneCart.matches && bars.find(item => {
+            const cart = item.nextElementSibling;
+            return cart?.matches(".order-container") && cart.getClientRects().length && cart.querySelector(".orderline");
+        });
+        const header = bar && Array.from(document.querySelectorAll(".status-buttons")).find(el => el.getClientRects().length);
+        for (const item of bars) {
+            if (item === bar && header) {
+                if (!item.dataset.phoneDocked) item.dataset.phoneDocked = "1";
+            } else if (item.dataset.phoneDocked) delete item.dataset.phoneDocked;
+        }
+        if (!header) { headerSearchToggle?.remove(); return; }
+        if (!headerSearchToggle) {
+            headerSearchToggle = document.createElement("button");
+            headerSearchToggle.type = "button";
+            headerSearchToggle.className = "pb-mobile-search-toggle";
+            headerSearchToggle.addEventListener("click", event => {
+                event.stopPropagation();
+                const target = document.getElementById(headerSearchToggle.getAttribute("aria-controls"));
+                target?.querySelector(".pb-mobile-search-toggle")?.click();
+            });
+        }
+        headerSearchToggle.setAttribute("aria-controls",bar.id);
+        headerSearchToggle.setAttribute("aria-expanded",String(bar.dataset.open === "1"));
+        headerSearchToggle.setAttribute("aria-label",pbUiText("搜索商品","Buscar producto"));
+        const box = header.querySelector("#pb-box-settings-btn");
+        if (box && box.nextElementSibling !== headerSearchToggle) box.after(headerSearchToggle);
+        else if (headerSearchToggle.parentNode !== header) header.append(headerSearchToggle);
+    }
+    phoneCart.addEventListener("change",syncHeaderSearch);
+
     function pbCreateSearchBarForContainer(container) {
         if (!container || !container.parentNode) return;
         if (!container.querySelector(".orderline")) return;
@@ -1776,6 +1815,7 @@ const start = () => {
 
         if (!existingBar) {
             var bar = document.createElement("div");
+            bar.id = searchId + "-bar";
             bar.className = "pb-inline-order-search";
             bar.setAttribute("data-target-container", searchId);
 
@@ -1788,7 +1828,7 @@ const start = () => {
             const toggle = document.createElement("button");
             toggle.type = "button";
             toggle.className = "pb-mobile-search-toggle";
-            toggle.textContent = "🔎";
+            toggle.setAttribute("aria-controls",bar.id);
             toggle.setAttribute("aria-label", pbUiText("搜索商品","Buscar producto"));
             toggle.setAttribute("aria-expanded","false");
             bar.prepend(toggle);
@@ -1800,6 +1840,7 @@ const start = () => {
             function setSearchOpen(open) {
                 bar.dataset.open = open ? "1" : "0";
                 toggle.setAttribute("aria-expanded", String(open));
+                if (headerSearchToggle?.getAttribute("aria-controls") === bar.id) headerSearchToggle.setAttribute("aria-expanded",String(open));
                 if (open) { input.focus(); return; }
                 input.value = "";
                 pbApplySearch(container, input, countEl);
@@ -1896,7 +1937,7 @@ const start = () => {
             var targetId = bar.getAttribute("data-target-container");
             var container = document.querySelector('.order-container[data-pb-inline-search-id="' + targetId + '"]');
 
-            if (!container || !document.body.contains(container)) {
+            if (!container?.querySelector(".orderline")) {
                 bar.remove();
             }
         });
@@ -1914,6 +1955,7 @@ const start = () => {
         });
 
         pbCleanOrphanBars();
+        syncHeaderSearch();
     }
 
     function pbNodeHasCartStructure(node) {
@@ -1921,14 +1963,14 @@ const start = () => {
 
         if (
             typeof node.matches === "function" &&
-            node.matches(".orderline, .order-container")
+            node.matches(".orderline, .order-container, .status-buttons, #pb-box-settings-btn")
         ) {
             return true;
         }
 
         return Boolean(
             typeof node.querySelector === "function" &&
-            node.querySelector(".orderline, .order-container")
+            node.querySelector(".orderline, .order-container, .status-buttons, #pb-box-settings-btn")
         );
     }
 
@@ -2024,6 +2066,7 @@ const start = () => {
                                  !document.querySelector('.pb-inline-order-search[data-target-container="' + container.dataset.pbInlineSearchId + '"]'));
                         });
                         if (missingBar) pbScheduleCartRefresh();
+                        else if (phoneCart.matches) syncHeaderSearch();
                     } catch (e) {
                         console.warn("[PB Inline Search] Falló la ejecución; se omitió:", e);
                     }
@@ -2044,7 +2087,8 @@ const start = () => {
         }
 
         if ((e.ctrlKey || e.metaKey) && key === "f") {
-            var visibleBar = Array.from(document.querySelectorAll(".pb-inline-order-search")).find(bar => bar.getClientRects().length);
+            const docked = headerSearchToggle?.isConnected && document.getElementById(headerSearchToggle.getAttribute("aria-controls"));
+            var visibleBar = docked || Array.from(document.querySelectorAll(".pb-inline-order-search")).find(bar => bar.getClientRects().length);
             var input = visibleBar?.querySelector("input");
 
             if (input) {

@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Atajos para pedidos y cobros
 // @name:en       POS · Order and payment shortcuts
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.24
+// @version      1.0.25
 // @description  使用方向键切单、切换数量与价格，使用回车验证付款。
 // @author       Playbox
 // @run-at       document-start
@@ -58,7 +58,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-ui")) return;
-document.documentElement?.setAttribute("data-pb-suite-ui","1.0.24");
+document.documentElement?.setAttribute("data-pb-suite-ui","1.0.25");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -810,6 +810,105 @@ const start = () => {
         return null;
     }
 
+    function setupCartKeypad() {
+        const scope = ".product-screen[data-pb-pad-layout]";
+        const mobile = scope + '[data-pb-pad-layout="compact"] .leftpane .subpads > .numpad';
+        const side = scope + '[data-pb-pad-layout="side"]';
+        const dock = side + ' .leftpane .subpads > .numpad';
+        const css = document.createElement("style");
+        // Indices in Odoo's 4 x 4 product numpad, in the approved 2 x 8 order.
+        const compactOrder = [1,2,3,5,6,4,8,16,7,9,10,11,14,12,13,15];
+        css.textContent = `
+            ${mobile} {grid-template-columns:repeat(8,minmax(0,1fr))!important;grid-template-rows:repeat(2,auto)!important;grid-auto-flow:row!important}
+            ${mobile} > button {min-width:0;min-height:36px;padding:2px!important;font-size:clamp(11px,3.2vw,15px)!important;line-height:1.2!important}
+            ${compactOrder.map((index,order)=>mobile+" > :nth-child("+index+"){order:"+order+"}").join("\n")}
+            .pb-cart-pad-head,.pb-cart-pad-toggle {display:none}
+            ${side} .control-buttons:has(>.pb-cart-pad-toggle) {flex-wrap:wrap}
+            ${side} .pb-cart-pad-toggle {display:inline-flex;align-items:center;justify-content:center;padding:3px 8px;font-size:13px;flex:none}
+            ${dock},${side} .pb-cart-pad-head {position:fixed!important;left:var(--pb-pad-left);width:var(--pb-pad-width)!important;box-sizing:border-box;z-index:8;background:var(--bs-body-bg,white);border:1px solid #c9c4ca;box-shadow:0 2px 8px #24202b24}
+            ${dock} {bottom:var(--pb-pad-bottom);height:var(--pb-pad-height)!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;grid-template-rows:repeat(4,minmax(0,1fr))!important;gap:1px;margin:0!important;padding:3px;border-top:0;border-radius:0 0 6px 6px}
+            ${dock} > button {min-width:0;min-height:0;height:auto;font-size:15px!important;line-height:1.2!important;padding:2px!important}
+            ${side} .pb-cart-pad-head {display:flex;align-items:center;justify-content:space-between;gap:5px;padding:3px 5px;height:31px;bottom:calc(var(--pb-pad-bottom) + var(--pb-pad-height));border-radius:6px 6px 0 0;font-size:12px}
+            .pb-cart-pad-head span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+            .pb-cart-pad-head button {padding:1px 6px;font-size:12px;flex:none}
+            ${side}[data-pb-pad-closed] .subpads > .numpad,${side}[data-pb-pad-closed] .pb-cart-pad-head {display:none!important}
+        `;
+        document.head.append(css);
+        let screen, right, frame, closed = false;
+        const toggle = document.createElement("button");
+        toggle.className = "pb-cart-pad-toggle btn btn-light";
+        toggle.type = "button";
+        const head = document.createElement("div");
+        head.className = "pb-cart-pad-head";
+        const title = document.createElement("span"), close = document.createElement("button");
+        close.type = "button";
+        close.className = "btn btn-light";
+        head.append(title,close);
+        function setClosed(value) {
+            closed = value;
+            screen?.toggleAttribute("data-pb-pad-closed",closed);
+            toggle.setAttribute("aria-expanded",String(!closed));
+        }
+        toggle.addEventListener("click",()=>setClosed(!closed));
+        close.addEventListener("click",()=>{setClosed(true);toggle.focus({preventScroll:true});});
+        const sizes = new ResizeObserver(schedule);
+        function schedule() {
+            if (!frame) frame = requestAnimationFrame(refresh);
+        }
+        function refresh() {
+            frame = 0;
+            const next = document.querySelector(".product-screen");
+            const pane = next?.querySelector(".rightpane");
+            if (screen !== next || right !== pane) {
+                if (screen) {delete screen.dataset.pbPadLayout;delete screen.dataset.pbPadClosed;}
+                sizes.disconnect();
+                screen = next; right = pane;
+                if (screen) sizes.observe(screen);
+                if (right) sizes.observe(right);
+            }
+            const pad = screen?.querySelector(".leftpane .subpads > .numpad");
+            if (!pad || pad.children.length !== 16 || !pad.querySelector("button.numpad-qty")) {
+                if (screen) delete screen.dataset.pbPadLayout;
+                toggle.remove();head.remove();return;
+            }
+            const controls = screen.querySelector(".leftpane .pads .control-buttons");
+            const bounds = right?.getBoundingClientRect();
+            const compact = matchMedia("(max-width:640px)").matches || !controls?.getClientRects().length || !bounds?.width;
+            screen.dataset.pbPadLayout = compact ? "compact" : "side";
+            if (compact) {toggle.remove();head.remove();return;}
+            screen.style.setProperty("--pb-pad-left", (bounds.left + 7) + "px");
+            screen.style.setProperty("--pb-pad-width", Math.min(252,bounds.width - 14) + "px");
+            screen.style.setProperty("--pb-pad-bottom", Math.max(7,innerHeight - bounds.bottom + 7) + "px");
+            screen.style.setProperty("--pb-pad-height", Math.min(154,Math.max(80,bounds.height - 48)) + "px");
+            if (toggle.parentNode !== controls) controls.append(toggle);
+            if (head.parentNode !== pad.parentNode) pad.parentNode.append(head);
+            const label = pbUiText("键盘","Teclado"), dismiss = pbUiText("关闭","Cerrar");
+            if (toggle.textContent !== label) toggle.textContent = label;
+            if (close.textContent !== dismiss) close.textContent = dismiss;
+            const line = screen.querySelector(".orderline.selected");
+            const product = line?.querySelector(".product-name .text-wrap,.product-name")?.textContent.trim();
+            const active = pad.querySelector(".active");
+            const qty = active?.classList.contains("numpad-qty") && line?.querySelector(".qty")?.textContent.trim();
+            const caption = [product,active?.textContent.trim(),qty].filter(Boolean).join(" · ") || label;
+            if (title.textContent !== caption) title.textContent = title.title = caption;
+            setClosed(closed);
+        }
+        const structure = ".product-screen,.rightpane,.leftpane,.control-buttons,.subpads,.subpads > .numpad,.orderline.selected";
+        new MutationObserver(records=>{
+            if (records.some(r=>{
+                const el = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+                if (el?.closest(".pb-cart-pad-head,.pb-cart-pad-toggle")) return false;
+                if (el?.closest(".product-screen .subpads > .numpad,.product-screen .orderline.selected")) return true;
+                if (r.type !== "childList") return false;
+                if (el?.matches(".product-screen .subpads")) return true;
+                return [...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1 && (n.matches(structure)||n.querySelector(structure)));
+            })) schedule();
+        }).observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:["class"]});
+        PBUI.subscribe(schedule);
+        window.addEventListener("resize",schedule,{passive:true});
+        refresh();
+    }
+
     function usableButton(button) {
         return button && !button.disabled && !button.matches('.disabled,[aria-disabled="true"]');
     }
@@ -818,7 +917,8 @@ const start = () => {
         const quantity = mode === "quantity";
         const selector = quantity ? "button.numpad-qty" : "button.numpad-price";
         const button = Array.from(document.querySelectorAll(".product-screen " + selector))
-            .find(node => node.getClientRects().length && usableButton(node));
+            .find(node => usableButton(node) && (node.getClientRects().length ||
+                node.closest?.('.product-screen[data-pb-pad-layout="side"][data-pb-pad-closed]')?.getClientRects().length));
         if (!button) return false;
         // Clicking an already active mode would reset Odoo's pending number input.
         if (!button.classList.contains("active")) button.click();
@@ -1080,6 +1180,7 @@ const start = () => {
 
     PBUI.subscribe(() => refreshMenu());
     refreshMenu();
+    setupCartKeypad();
     SearchFix.init();
     ImagePreview.init();
     QtyCounter.init();

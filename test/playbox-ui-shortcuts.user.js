@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Atajos para pedidos y cobros
 // @name:en       POS · Order and payment shortcuts
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.27
+// @version      1.0.28
 // @description  使用方向键切单、切换数量与价格，使用回车验证付款。
 // @author       Playbox
 // @run-at       document-start
@@ -29,6 +29,15 @@ const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
 if (window.top !== window.self || location.protocol !== "https:" || !posPage) return;
 // Backend service endpoints and sign-in pages are outside the Odoo application.
 if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
+const awaitingSidePad = `@media(min-width:641px) {
+    body.pos .product-screen:is(:not([data-pb-pad-layout]),[data-pb-pad-layout="pending"]):has(>.rightpane)
+    .leftpane .subpads > .numpad:has(>button.numpad-qty) {visibility:hidden!important;position:absolute!important}
+}`;
+const initialPadStyle = document.createElement("style");
+initialPadStyle.textContent = awaitingSidePad;
+(document.head || document.documentElement)?.append(initialPadStyle);
+// If the POS or another part of this script fails to initialize, release the native keypad.
+setTimeout(()=>initialPadStyle.remove(),4000);
 let handleCheckoutKey;
 for (const type of ["keydown", "keypress", "keyup"]) {
     window.addEventListener(type, event => handleCheckoutKey?.(event), true);
@@ -58,7 +67,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-ui")) return;
-document.documentElement?.setAttribute("data-pb-suite-ui","1.0.27");
+document.documentElement?.setAttribute("data-pb-suite-ui","1.0.28");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -811,18 +820,98 @@ const start = () => {
     }
 
     function setupCartKeypad() {
-        const pad = ".product-screen .leftpane .subpads > .numpad:has(> button.numpad-qty):has(> button:nth-child(16):last-child)";
-        // Map the native 4-by-4 sequence to the phone's two rows without moving or replacing buttons.
+        const scope = ".product-screen[data-pb-pad-layout]";
+        const mobile = scope + '[data-pb-pad-layout="compact"] .leftpane .subpads > .numpad';
+        const side = scope + '[data-pb-pad-layout="side"]';
+        const dock = side + ' .leftpane .subpads > .numpad';
+        const css = document.createElement("style");
+        // Indices in Odoo's 4 x 4 product numpad, in the approved 2 x 8 order.
         const compactOrder = [1,2,3,5,6,4,8,16,7,9,10,11,14,12,13,15];
-        const style = document.createElement("style");
-        style.textContent = `
-            @media (max-width:640px) {
-                ${pad} {grid-template-columns:repeat(8,minmax(0,1fr))!important;grid-template-rows:repeat(2,auto)!important;grid-auto-flow:row!important}
-                ${pad} > button {min-width:0;min-height:36px;padding:2px!important;font-size:clamp(11px,3.2vw,15px)!important;line-height:1.2!important}
-                ${compactOrder.map((index,order)=>pad+" > :nth-child("+index+"){order:"+order+"}").join("\n")}
-            }
+        css.textContent = `
+            ${awaitingSidePad}
+            ${mobile} {grid-template-columns:repeat(8,minmax(0,1fr))!important;grid-template-rows:repeat(2,auto)!important;grid-auto-flow:row!important}
+            ${mobile} > button {min-width:0;min-height:36px;padding:2px!important;font-size:clamp(11px,3.2vw,15px)!important;line-height:1.2!important}
+            ${compactOrder.map((index,order)=>mobile+" > :nth-child("+index+"){order:"+order+"}").join("\n")}
+            .pb-cart-pad-head {display:none}
+            ${dock},${side} .pb-cart-pad-head {position:fixed!important;left:var(--pb-pad-left);width:var(--pb-pad-width)!important;box-sizing:border-box;z-index:8;background:var(--bs-body-bg,white);border:1px solid #c9c4ca;box-shadow:0 2px 8px #24202b24}
+            ${dock} {display:grid!important;bottom:var(--pb-pad-bottom);height:var(--pb-pad-height)!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;grid-template-rows:repeat(4,minmax(0,1fr))!important;gap:3px;margin:0!important;padding:0 6px 6px;border-top:0;border-radius:0 0 9px 9px}
+            ${dock} > button {min-width:0;min-height:0;height:auto;font-size:15px!important;font-weight:600;line-height:1.2!important;padding:2px!important;border-radius:4px!important}
+            ${dock} > button.active {outline:2px solid #6b4964;outline-offset:-2px}
+            ${side} .pb-cart-pad-head {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 7px;height:33px;bottom:calc(var(--pb-pad-bottom) + var(--pb-pad-height));border-bottom:0;border-radius:9px 9px 0 0;box-shadow:none;font-size:13px}
+            .pb-cart-pad-head span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+            .pb-cart-pad-head button {height:26px;width:28px;padding:0;line-height:1;font-size:19px;flex:none;border-radius:5px}
+            .pb-numpad-hidden ${dock},.pb-numpad-hidden ${side} .pb-cart-pad-head {display:none!important}
         `;
-        document.head.append(style);
+        document.head.append(css);
+        initialPadStyle.remove();
+        let screen, right, scheduled = false;
+        const head = document.createElement("div");
+        head.className = "pb-cart-pad-head";
+        const title = document.createElement("span"), close = document.createElement("button");
+        close.type = "button";
+        close.className = "btn btn-light";
+        head.append(title,close);
+        // The receipt script owns the toolbar button, stored visibility and Ctrl+`.
+        close.addEventListener("click",()=>{
+            const control = screen?.querySelector(".leftpane .control-buttons #pb-toggle-numpad-btn");
+            control?.click();
+            control?.focus({preventScroll:true});
+        });
+        const sizes = new ResizeObserver(schedule);
+        function schedule() {
+            if (!scheduled) {scheduled = true;queueMicrotask(refresh);}
+        }
+        function refresh() {
+            scheduled = false;
+            const next = document.querySelector(".product-screen");
+            const pane = next?.querySelector(".rightpane");
+            if (screen !== next || right !== pane) {
+                if (screen) delete screen.dataset.pbPadLayout;
+                sizes.disconnect();
+                screen = next; right = pane;
+                if (screen) sizes.observe(screen);
+                if (right) sizes.observe(right);
+            }
+            const pad = screen?.querySelector(".leftpane .subpads > .numpad");
+            if (!pad || pad.children.length !== 16 || !pad.querySelector("button.numpad-qty")) {
+                if (screen) screen.dataset.pbPadLayout = pad ? "native" : "pending";
+                head.remove();return;
+            }
+            const controls = screen.querySelector(".leftpane .pads .control-buttons");
+            const bounds = right?.getBoundingClientRect();
+            const compact = matchMedia("(max-width:640px)").matches || !controls?.getClientRects().length || !bounds?.width;
+            screen.dataset.pbPadLayout = compact ? "compact" : "side";
+            if (compact) {head.remove();return;}
+            screen.style.setProperty("--pb-pad-left", (bounds.left + 7) + "px");
+            screen.style.setProperty("--pb-pad-width", Math.min(252,bounds.width - 14) + "px");
+            screen.style.setProperty("--pb-pad-bottom", Math.max(7,innerHeight - bounds.bottom + 7) + "px");
+            screen.style.setProperty("--pb-pad-height", Math.min(154,Math.max(80,bounds.height - 48)) + "px");
+            if (head.parentNode !== pad.parentNode) pad.parentNode.append(head);
+            const label = pbUiText("键盘","Teclado"), dismiss = pbUiText("关闭","Cerrar");
+            close.hidden = !controls.querySelector("#pb-toggle-numpad-btn");
+            if (close.textContent !== "×") close.textContent = "×";
+            close.title = dismiss;close.setAttribute("aria-label",dismiss);
+            const line = screen.querySelector(".orderline.selected");
+            const product = line?.querySelector(".product-name .text-wrap,.product-name")?.textContent.trim();
+            const active = pad.querySelector(".active");
+            const qty = active?.classList.contains("numpad-qty") && line?.querySelector(".qty")?.textContent.trim();
+            const caption = [product,active?.textContent.trim(),qty].filter(Boolean).join(" · ") || label;
+            if (title.textContent !== caption) title.textContent = title.title = caption;
+        }
+        const structure = ".product-screen,.rightpane,.leftpane,.control-buttons,.subpads,.subpads > .numpad,.orderline.selected,#pb-toggle-numpad-btn";
+        new MutationObserver(records=>{
+            if (records.some(r=>{
+                const el = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+                if (el?.closest(".pb-cart-pad-head")) return false;
+                if (el?.closest(".product-screen .subpads > .numpad,.product-screen .orderline.selected")) return true;
+                if (r.type !== "childList") return false;
+                if (el?.matches(".product-screen .subpads")) return true;
+                return [...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1 && (n.matches(structure)||n.querySelector(structure)));
+            })) schedule();
+        }).observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:["class"]});
+        PBUI.subscribe(schedule);
+        window.addEventListener("resize",schedule,{passive:true});
+        refresh();
     }
 
     function usableButton(button) {

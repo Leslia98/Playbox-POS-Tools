@@ -7,7 +7,7 @@
 // @name:es-MX    手机专用｜购物车库存
 // @name:en       手机专用｜购物车库存
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.25.1
+// @version      1.0.25.2
 // @tag          手机专用
 // @description  手机专用。分组查看购物车里的商品、单位和库存。
 // @author       Playbox
@@ -26,6 +26,26 @@ const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
 if (window.top !== window.self || location.protocol !== "https:" || !posPage) return;
 // Backend service endpoints and sign-in pages are outside the Odoo application.
 if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
+
+// Odoo builds this switch bar only for its mobile product catalogue.
+function setCatalogueStyle() {
+    const style = document.createElement("style");
+    style.textContent = `
+        body.pos .product-screen > .rightpane > .switchpane:has(> .review-button) > .btn-switchpane.pay-button {
+            display: none !important;
+        }
+    `;
+    (document.head || document.documentElement).append(style);
+}
+if (document.documentElement) setCatalogueStyle();
+else {
+    const rootObserver = new MutationObserver(() => {
+        if (!document.documentElement) return;
+        rootObserver.disconnect();
+        setCatalogueStyle();
+    });
+    rootObserver.observe(document, {childList:true});
+}
 
 const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
 const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
@@ -51,7 +71,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-cart")) return;
-document.documentElement?.setAttribute("data-pb-suite-cart","1.0.25.1");
+document.documentElement?.setAttribute("data-pb-suite-cart","1.0.25.2");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */

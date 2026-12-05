@@ -7,9 +7,9 @@
 // @name:es-MX    手机专用｜数字键盘
 // @name:en       手机专用｜数字键盘
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.0.1
+// @version      1.0.0.2
 // @tag          手机专用
-// @description  手机专用。单独控制购物车下方的键盘按钮、手机双行数字键盘和电脑侧边键盘。
+// @description  手机专用。用购物车下方的键盘按钮展开或收起大按键数字键盘。
 // @author       Playbox
 // @run-at       document-start
 // @match        https://*/pos/ui*
@@ -42,7 +42,7 @@
         const asset = document.querySelector(assets);
         if (bodyMatches && (runtimeMatches || asset)) {
             if (document.documentElement.hasAttribute("data-pb-cart-keypad")) return;
-            document.documentElement.setAttribute("data-pb-cart-keypad","1.0.0.1");
+            document.documentElement.setAttribute("data-pb-cart-keypad","1.0.0.2");
             setupCartKeypad();
         } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
             setTimeout(startWhenOdooReady, 500);
@@ -57,13 +57,24 @@
         const side = scope + '[data-pb-pad-layout="side"]';
         const dock = side + ' .leftpane .subpads > .numpad';
         const css = document.createElement("style");
-        // Indices in Odoo's 4 x 4 product numpad, in the approved 2 x 8 order.
-        const compactOrder = [1,2,3,5,6,4,8,16,7,9,10,11,14,12,13,15];
+        // Odoo's getNumpadButtons() order; the original buttons keep their handlers and permissions.
+        const keyAreas = ["n1","n2","n3","qty","n4","n5","n6","discount","n7","n8","n9","price","sign","n0","decimal","back"];
         css.textContent = `
             ${awaitingPad}
-            ${mobile} {grid-template-columns:repeat(8,minmax(0,1fr))!important;grid-template-rows:repeat(2,auto)!important;grid-auto-flow:row!important}
-            ${mobile} > button {min-width:0;min-height:36px;padding:2px!important;font-size:clamp(11px,3.2vw,15px)!important;line-height:1.2!important}
-            ${compactOrder.map((index,order)=>mobile+" > :nth-child("+index+"){order:"+order+"}").join("\n")}
+            ${mobile} {
+                grid-template-columns:repeat(6,minmax(0,1fr))!important;
+                grid-template-areas:"n1 n2 n3 n4 n5 back" "n6 n7 n8 n9 n0 decimal" "qty qty discount price price sign";
+                gap:3px;
+            }
+            ${mobile} > button {min-width:0;min-height:46px!important;padding:2px!important;font-size:clamp(18px,5vw,22px)!important;line-height:1.2!important}
+            ${mobile} > :is(.numpad-qty,.numpad-price) {font-size:16px!important}
+            ${keyAreas.map((area,index)=>mobile+" > :nth-child("+(index+1)+"){grid-area:"+area+"}").join("\n")}
+            @media (orientation:landscape) and (min-width:560px) {
+                ${mobile} {
+                    grid-template-columns:repeat(8,minmax(0,1fr))!important;
+                    grid-template-areas:"n1 n2 n3 n4 n5 qty discount back" "n6 n7 n8 n9 n0 price sign decimal";
+                }
+            }
             .pb-cart-pad-head {display:none}
             ${dock},${side} .pb-cart-pad-head {position:fixed!important;left:var(--pb-pad-left);width:var(--pb-pad-width)!important;box-sizing:border-box;z-index:8;background:var(--bs-body-bg,white);border:1px solid #c9c4ca;box-shadow:0 2px 8px #24202b24}
             ${dock} {display:grid!important;bottom:var(--pb-pad-bottom);height:var(--pb-pad-height)!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;grid-template-rows:repeat(4,minmax(0,1fr))!important;gap:3px;margin:0!important;padding:0 6px 6px;border-top:0;border-radius:0 0 9px 9px}

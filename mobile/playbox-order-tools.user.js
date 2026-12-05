@@ -7,9 +7,9 @@
 // @name:es-MX    手机专用｜订单同步
 // @name:en       手机专用｜订单同步
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.25.2
+// @version      1.0.25.3
 // @tag          手机专用
-// @description  手机专用。点购物车底部按钮或按 F11 存到后台报价单，支持复制已付款订单和整单退款。
+// @description  手机专用。在购物车更多操作中或按 F11 存到后台报价单，支持复制已付款订单和整单退款。
 // @author       Playbox
 // @run-at       document-start
 // @match        https://*/pos/ui*
@@ -27,10 +27,8 @@ if (window.top !== window.self || location.protocol !== "https:" || !posPage) re
 // Backend service endpoints and sign-in pages are outside the Odoo application.
 if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
 
-// Hide native payment actions from first paint, including configured fast tenders.
-const paymentControls = ".product-screen .actionpad :is(.pay-order-button,.fast-pay-button),.product-screen .switchpane .pay-button";
 const staffActions = document.createElement("style");
-staffActions.textContent = paymentControls + "{display:none!important} #pb-save-quote{min-height:46px;min-width:0;flex:1 1 auto;font-weight:600}";
+staffActions.textContent = "body.pos .product-screen .actionpad .fast-pay-button,body.pos .product-screen .switchpane:has(.review-button) .pay-button{display:none!important}";
 (document.head || document.documentElement)?.append(staffActions);
 const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
 const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
@@ -57,7 +55,7 @@ else startWhenOdooReady();
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-orders")) return;
 if (!staffActions.isConnected) document.head.append(staffActions);
-document.documentElement?.setAttribute("data-pb-suite-orders","1.0.25.2");
+document.documentElement?.setAttribute("data-pb-suite-orders","1.0.25.3");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -1124,16 +1122,19 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
   const quoteButton = document.createElement("button");
   quoteButton.type = "button";
   quoteButton.id = "pb-save-quote";
-  quoteButton.className = "btn btn-primary btn-lg flex-fill";
-  quoteButton.addEventListener("click", startSaleSync);
+  quoteButton.className = "btn btn-secondary btn-lg";
+  // Let Odoo dismiss the Actions menu on this click before the quote dialog opens.
+  quoteButton.addEventListener("click", () => queueMicrotask(startSaleSync));
   function refreshQuoteButton() {
+    const actions = document.querySelector(".modal .control-buttons-modal");
+    if (!actions) { quoteButton.remove(); return; }
     const native = document.querySelector(".product-screen .leftpane .actionpad .pay-order-button");
     if (!native) { quoteButton.remove(); return; }
     const label = isSyncing ? pbUiText("正在处理…","Procesando…") : pbUiText("存到后台报价单","Guardar cotización");
     if (quoteButton.textContent !== label) quoteButton.textContent = label;
     const disabled = isSyncing || native.disabled;
     if (quoteButton.disabled !== disabled) quoteButton.disabled = disabled;
-    if (native.nextElementSibling !== quoteButton) native.after(quoteButton);
+    if (quoteButton.parentElement !== actions) actions.prepend(quoteButton);
   }
   new MutationObserver(refreshQuoteButton).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["disabled"]});
   PBUI.subscribe(refreshQuoteButton);

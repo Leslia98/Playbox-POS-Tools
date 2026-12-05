@@ -7,7 +7,7 @@
 // @name:es-MX    手机专用｜购物车库存
 // @name:en       手机专用｜购物车库存
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.25.3
+// @version      1.0.25.4
 // @tag          手机专用
 // @description  手机专用。分组查看购物车里的商品、单位和库存。
 // @author       Playbox
@@ -37,6 +37,14 @@ function setCatalogueStyle() {
         ${pane} > .switchpane:has(> .review-button) > .btn-switchpane.pay-button,
         ${pane} .product-list.category-list {
             display: none !important;
+        }
+        ${pane} > .overflow-hidden:has(> .overflow-y-auto > .product-list) {
+            min-height:0;
+            padding-block-start:.5rem;
+        }
+        ${card} > .product-img {overflow:hidden}
+        ${card} > .product-img > img {
+            width:100%;height:100%;object-fit:contain!important;object-position:center;
         }
         ${card}.flex-column > .product-img.ratio::before {padding-top:62.5%}
         ${card} {border-bottom-width:4px}
@@ -88,7 +96,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-cart")) return;
-document.documentElement?.setAttribute("data-pb-suite-cart","1.0.25.3");
+document.documentElement?.setAttribute("data-pb-suite-cart","1.0.25.4");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */

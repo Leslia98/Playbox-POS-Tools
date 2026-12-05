@@ -1,5 +1,7 @@
 # Playbox Odoo 脚本
 
+**手机 Edge 专用**　[下载五个中文脚本](./mobile/Playbox-Mobile-Edge.zip) · [查看安装步骤](./mobile/README.md)
+
 [下载 14 份脚本直接导入包](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-All-Userscripts.zip) · [下载含盘点配置工具的完整包](https://github.com/Leslia98/Playbox-POS-Tools/releases/latest/download/Playbox-Odoo-Universal.zip)
 
 在油猴或暴力猴导入第一份 ZIP，启用需要的脚本，再刷新 Odoo。支持 HTTPS 下的正式站、测试站、Odoo.sh 和自定义域名。完整包请先解压，再导入里面的脚本包。

@@ -7,7 +7,7 @@
 // @name:es-MX    手机专用｜数字键盘
 // @name:en       手机专用｜数字键盘
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.0.2
+// @version      1.0.0.3
 // @tag          手机专用
 // @description  手机专用。用购物车下方的键盘按钮展开或收起大按键数字键盘。
 // @author       Playbox
@@ -16,6 +16,7 @@
 // @noframes
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        unsafeWindow
 // @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/mobile-edge/mobile/playbox-cart-keypad.user.js
 // @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/mobile-edge/mobile/playbox-cart-keypad.user.js
 // ==/UserScript==
@@ -23,7 +24,32 @@
 (function () {
     "use strict";
     if (window.top !== window.self || !/^\/pos\/ui(?:\/|$)/.test(location.pathname)) return;
+    const page = typeof unsafeWindow === "undefined" ? window : unsafeWindow;
+    const pricingControls = [
+        ".product-screen .numpad-price", ".product-screen .numpad-discount",
+        "body.pos button.js_discount",
+        ".control-buttons button:has(> i.fa-star)", ".control-buttons button:has(> i.fa-barcode)",
+        ".control-buttons-modal button:has(> i.fa-star)", ".control-buttons-modal button:has(> i.fa-barcode)"
+    ].join(",");
+    function quantityMode() {
+        const pos = page.posmodel || page.__pbBoxBarcodeNativeBridgeV1?.posStore;
+        if (pos && (pos.numpadMode === "discount" || pos.numpadMode === "price")) {
+            pos.numberBuffer?.reset();
+            pos.numpadMode = "quantity";
+        }
+    }
+    window.addEventListener("click", event => {
+        if (event.target.closest?.(pricingControls)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+        if (event.target.closest?.(".product-screen")) quantityMode();
+    }, true);
+    window.addEventListener("keydown", event => {
+        if (/^[0-9.,-]$|^Backspace$/.test(event.key) && document.querySelector(".product-screen")) quantityMode();
+    }, true);
     const awaitingPad = `
+        ${pricingControls} {display:none!important}
         body.pos .product-screen:is(:not([data-pb-pad-layout]),[data-pb-pad-layout="pending"])
         .leftpane .subpads > .numpad:has(>button.numpad-qty) {visibility:hidden!important;position:absolute!important}
     `;
@@ -42,7 +68,7 @@
         const asset = document.querySelector(assets);
         if (bodyMatches && (runtimeMatches || asset)) {
             if (document.documentElement.hasAttribute("data-pb-cart-keypad")) return;
-            document.documentElement.setAttribute("data-pb-cart-keypad","1.0.0.2");
+            document.documentElement.setAttribute("data-pb-cart-keypad","1.0.0.3");
             setupCartKeypad();
         } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
             setTimeout(startWhenOdooReady, 500);
@@ -63,7 +89,7 @@
             ${awaitingPad}
             ${mobile} {
                 grid-template-columns:repeat(6,minmax(0,1fr))!important;
-                grid-template-areas:"n1 n2 n3 n4 n5 back" "n6 n7 n8 n9 n0 decimal" "qty qty discount price price sign";
+                grid-template-areas:"n1 n2 n3 n4 n5 back" "n6 n7 n8 n9 n0 decimal" "qty qty qty qty sign sign";
                 gap:3px;
             }
             ${mobile} > button {min-width:0;min-height:46px!important;padding:2px!important;font-size:clamp(18px,5vw,22px)!important;line-height:1.2!important}
@@ -71,8 +97,8 @@
             ${keyAreas.map((area,index)=>mobile+" > :nth-child("+(index+1)+"){grid-area:"+area+"}").join("\n")}
             @media (orientation:landscape) and (min-width:560px) {
                 ${mobile} {
-                    grid-template-columns:repeat(8,minmax(0,1fr))!important;
-                    grid-template-areas:"n1 n2 n3 n4 n5 qty discount back" "n6 n7 n8 n9 n0 price sign decimal";
+                    grid-template-columns:repeat(7,minmax(0,1fr))!important;
+                    grid-template-areas:"n1 n2 n3 n4 n5 qty back" "n6 n7 n8 n9 n0 sign decimal";
                 }
             }
             .pb-cart-pad-head {display:none}
@@ -156,6 +182,7 @@
         function refresh() {
             scheduled = false;
             const next = document.querySelector(".product-screen");
+            if (next) quantityMode();
             const pane = next?.querySelector(".rightpane");
             if (screen !== next || right !== pane) {
                 if (screen) {

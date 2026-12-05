@@ -7,9 +7,9 @@
 // @name:es-MX    手机专用｜订单同步
 // @name:en       手机专用｜订单同步
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.25.1
+// @version      1.0.25.2
 // @tag          手机专用
-// @description  手机专用。按 F11 将当前 POS 订单同步到后台销售单，支持复制已付款订单和整单退款。
+// @description  手机专用。点购物车底部按钮或按 F11 存到后台报价单，支持复制已付款订单和整单退款。
 // @author       Playbox
 // @run-at       document-start
 // @match        https://*/pos/ui*
@@ -27,6 +27,11 @@ if (window.top !== window.self || location.protocol !== "https:" || !posPage) re
 // Backend service endpoints and sign-in pages are outside the Odoo application.
 if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
 
+// Hide native payment actions from first paint, including configured fast tenders.
+const paymentControls = ".product-screen .actionpad :is(.pay-order-button,.fast-pay-button),.product-screen .switchpane .pay-button";
+const staffActions = document.createElement("style");
+staffActions.textContent = paymentControls + "{display:none!important} #pb-save-quote{min-height:46px;min-width:0;flex:1 1 auto;font-weight:600}";
+(document.head || document.documentElement)?.append(staffActions);
 const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
 const assets = posPage ? 'script[src*="/web/assets/"][src*="point_of_sale.assets"]'
                        : 'script[src*="/web/assets/"][src*="web.assets_web"]';
@@ -51,7 +56,8 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-orders")) return;
-document.documentElement?.setAttribute("data-pb-suite-orders","1.0.25.1");
+if (!staffActions.isConnected) document.head.append(staffActions);
+document.documentElement?.setAttribute("data-pb-suite-orders","1.0.25.2");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -1085,26 +1091,53 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
 
     const soName=await withLoading(()=>pbFinishSaleLink(pos,o,finalSoId,snapshot));
     await withLoading(async () => {
-        const msg = pbUiPair(`已关联后台销售单，可在本收银单直接付款。\n单号：${soName}${notesUnverified ? "\n部分备注结果未确认，请查看销售单消息记录；未自动重发。" : ""}`,`Venta vinculada. Puedes cobrar este mismo pedido: ${soName}${notesUnverified ? "\nHay notas sin confirmar. Revisa los mensajes del pedido; no se reenviaron." : ""}`);
-        const shouldOpen = await showModal({ title: pbUiPair("完成","Terminado"), message: msg, buttons: [{ label: pbUiPair("查看订单","Ver pedido"), value: true, primary: true }] });
-        if (shouldOpen) window.open(`/web#id=${finalSoId}&model=sale.order&view_type=form`, "_blank");
+        const msg = pbUiPair(`已存到后台报价单，请在电脑收款。\n单号：${soName}${notesUnverified ? "\n部分备注结果未确认，请查看销售单消息记录；未自动重发。" : ""}`,`Cotización guardada. Cobra en la computadora: ${soName}${notesUnverified ? "\nHay notas sin confirmar. Revisa los mensajes del pedido; no se reenviaron." : ""}`);
+        await showModal({ title: pbUiPair("完成","Listo"), message: msg, buttons: [{ label: pbUiPair("知道了","Entendido"), value: true, primary: true }] });
     });
+  }
+
+  async function startSaleSync() {
+    if (isSyncing || isPaymentPage() || !isPosUiProductPage()) return;
+    isSyncing = true;
+    refreshQuoteButton();
+    try { await syncLogic(); }
+    catch (error) {
+      hideLoading();
+      await showAlert(error.message, pbUiPair("系统错误","Error del sistema"));
+    } finally {
+      isSyncing = false;
+      hideLoading();
+      refreshQuoteButton();
+    }
   }
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "F11" && !e.repeat && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey) {
        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-       if (isPaymentPage()) return;
-       if (!isPosUiProductPage()) return;
-       if (isSyncing) return;
-       isSyncing = true;
-       syncLogic().catch(err => { hideLoading(); showAlert(err.message, pbUiPair("系统错误","Error del sistema")); }).finally(() => { isSyncing = false; hideLoading(); });
+       startSaleSync();
     }
     if (e.key === "Escape") {
        if (pbModalRoot && pbModalRoot.classList.contains("pb-visible")) { e.preventDefault(); closeModal(null); }
     }
   });
 
+  const quoteButton = document.createElement("button");
+  quoteButton.type = "button";
+  quoteButton.id = "pb-save-quote";
+  quoteButton.className = "btn btn-primary btn-lg flex-fill";
+  quoteButton.addEventListener("click", startSaleSync);
+  function refreshQuoteButton() {
+    const native = document.querySelector(".product-screen .leftpane .actionpad .pay-order-button");
+    if (!native) { quoteButton.remove(); return; }
+    const label = isSyncing ? pbUiText("正在处理…","Procesando…") : pbUiText("存到后台报价单","Guardar cotización");
+    if (quoteButton.textContent !== label) quoteButton.textContent = label;
+    const disabled = isSyncing || native.disabled;
+    if (quoteButton.disabled !== disabled) quoteButton.disabled = disabled;
+    if (native.nextElementSibling !== quoteButton) native.after(quoteButton);
+  }
+  new MutationObserver(refreshQuoteButton).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["disabled"]});
+  PBUI.subscribe(refreshQuoteButton);
+  refreshQuoteButton();
 
 })();
 

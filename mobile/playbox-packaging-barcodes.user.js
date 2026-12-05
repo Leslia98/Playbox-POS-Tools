@@ -7,7 +7,7 @@
 // @name:es-MX    手机专用｜小盒码
 // @name:en       手机专用｜小盒码
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.28.1
+// @version      1.0.28.2
 // @tag          手机专用
 // @description  手机专用。扫描小盒条码并换算件数，维护小盒码对应表。
 // @author       Playbox
@@ -57,7 +57,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-packaging")) return;
-document.documentElement?.setAttribute("data-pb-suite-packaging","1.0.28.1");
+document.documentElement?.setAttribute("data-pb-suite-packaging","1.0.28.2");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -385,7 +385,7 @@ const pbBarcodeCacheBackup = {"mappings": [{"id": "remote:16974368778592", "name
 (function () {
     "use strict";
 
-    const SCRIPT_VERSION = "1.0.28";
+    const SCRIPT_VERSION = "1.0.28.2";
     const DEBUG_ENABLED = false;
     const DEBUG_PREFIX = "PB盒码调试";
     const STORAGE_KEY = "pb_odoo_pos_box_barcode_mappings_v2";
@@ -867,6 +867,8 @@ function createBarcodeConfigTransaction(storage, keys) {
     }
         const ownedTasks = new Map();
         const ownedLines = new WeakMap();
+        const scanReceipt = Symbol("scanReceipt");
+        const scannedLines = new WeakMap();
         const journal = pbScanJournal(pageWindow.localStorage);
         const readOwnedTasks = journal.read;
         const saveOwnedTask = journal.write;
@@ -891,7 +893,23 @@ function createBarcodeConfigTransaction(storage, keys) {
                 if (opts?.pbBoxTaskId && (!task || task.phase !== "native" || String(order?.uuid) !== task.orderUuid)) {
                     throw new Error("ORDER_CONTEXT_CHANGED");
                 }
-                return original.call(this, vals, order, opts, ...rest);
+                if (opts?.code?.type === "price") {
+                    showPricingNotice();
+                    return Promise.resolve();
+                }
+                // Odoo also passes {code: undefined} for a GS1 product without a lot.
+                if (task || !opts || !Object.hasOwn(opts, "code") || !vals?.product_id) {
+                    return original.call(this, vals, order, opts, ...rest);
+                }
+                const receipt = {};
+                return original.call(this, vals, order, {...opts, [scanReceipt]:receipt}, ...rest).then(line => {
+                    if (line?.uuid && line.uuid === receipt.lineUuid && line.order_id?.uuid === order.uuid) {
+                        try {
+                            displayScanResult(plainLineSnapshot(order,line), line.full_product_name || line.product_id?.display_name, receipt.added);
+                        } catch (error) { console.warn("[PB] Scan display", error); }
+                    }
+                    return line;
+                });
             };
             Object.assign(guarded, original); // Preserve the copy guard's idempotence marker.
             guarded.__pbTaskGuard = true;
@@ -903,6 +921,12 @@ function createBarcodeConfigTransaction(storage, keys) {
                 const withPackageQuantity = function(options) {
                     const task = options?.pbBoxTaskId && ownedTasks.get(options.pbBoxTaskId);
                     const result = setOptions.apply(this, arguments);
+                    if (options?.[scanReceipt]) {
+                        const receipt = options[scanReceipt];
+                        receipt.lineUuid = this.uuid;
+                        receipt.added = Number(this.qty);
+                        scannedLines.set(this, receipt);
+                    }
                     if (options?.pbBoxTaskId) {
                         if (!task || task.phase !== "native" || String(this.order_id?.uuid) !== task.orderUuid) throw new Error("SCAN_LINE_CONTEXT_CHANGED");
                         // This is the NEW unmerged native line, never the pre-existing
@@ -934,7 +958,15 @@ function createBarcodeConfigTransaction(storage, keys) {
                         }
                         throw new Error("MAX_CART_QUANTITY_EXCEEDED");
                     }
-                    return merge.call(this,incoming,...args);
+                    const receipt = scannedLines.get(incoming);
+                    const previous = (task || receipt) && Number(this.qty);
+                    const result = merge.call(this,incoming,...args);
+                    if (task) task.added = Number(this.qty) - previous;
+                    if (receipt) {
+                        receipt.lineUuid = this.uuid;
+                        receipt.added = Number(this.qty) - previous;
+                    }
+                    return result;
                 };
                 limited.__pbTaskLimit = true;
                 Line.prototype.merge = limited;
@@ -966,6 +998,7 @@ function createBarcodeConfigTransaction(storage, keys) {
             try {
                 const cancelled = new Promise((_, reject) => { task.cancelLookup = reject; });
                 const { product, parsedProduct } = await Promise.race([findOwnedProduct(command.code), cancelled]);
+                if (parsedProduct.type === "price") throw new Error(uiLanguage === "es-MX" ? "Precio manual desactivado" : "员工手机不能手动改价");
                 delete task.cancelLookup;
                 if (task.phase === "cancelled") throw new Error("SCAN_CANCELLED_BEFORE_WRITE");
                 assertOwnedOrder(command);
@@ -983,7 +1016,9 @@ function createBarcodeConfigTransaction(storage, keys) {
                     product.needToConfigure?.() ?? true
                 );
                 if (!line || String(line.order_id?.uuid || "") !== task.orderUuid) throw new Error("NATIVE_RESULT_NEEDS_REVIEW");
-                const result = {...plainLineSnapshot(order,line), contextActive:String(bridge.posStore.getOrder?.()?.uuid) === task.orderUuid};
+                const result = {...plainLineSnapshot(order,line), added:task.added ?? Number(line.qty),
+                    productName:line.full_product_name || line.product_id?.display_name,
+                    contextActive:String(bridge.posStore.getOrder?.()?.uuid) === task.orderUuid};
                 task.phase = "completed";
                 task.result = result;
                 saveOwnedTask(task);
@@ -1140,6 +1175,13 @@ function createBarcodeConfigTransaction(storage, keys) {
             const livePos = pos || services?.pos;
             if (livePos && typeof livePos.getOrder === "function" && livePos.models) {
                 bridge.posStore = livePos;
+                if (typeof livePos.addLineToOrder === "function" && !livePos.addLineToOrder.__pbTaskGuard &&
+                    pageWindow.odoo?.loader?.modules?.get("@point_of_sale/app/models/pos_order_line")?.PosOrderline?.prototype?.merge) {
+                    guardOwnedNativeAdd(livePos);
+                }
+                if (typeof livePos.setDiscountFromUI === "function" && livePos.setDiscountFromUI !== showPricingNotice) {
+                    livePos.setDiscountFromUI = showPricingNotice;
+                }
             }
             bindBarcodeService(services?.barcode || deps?.barcode);
             const reader = services?.barcode_reader || deps?.barcode_reader || livePos?.barcodeReader;
@@ -3016,8 +3058,7 @@ function createBarcodeConfigTransaction(storage, keys) {
             assertBoxJobOwner(job);
             const result = await sendOwnedOdooBridgeCommand({type:"owned_scan", taskId:job.taskId,
                 orderUuid:job.orderUuid, code, quantity:Number(mapping.quantity)}, 10000);
-            showToast(t("完成：{0} 当前数量 {1}", mapping.name || code, result.quantity) +
-                (result.contextActive ? "" : " · " + (uiLanguage === "es-MX" ? "Aplicado al pedido original" : "已加到原订单")), "success", 3500);
+            displayScanResult(result, result.productName || mapping.name || code, result.added ?? Number(mapping.quantity));
         } catch (error) {
             // Native errors may follow a partial write. Never guess a rollback delta.
             // The bridge journal blocks another package on that order until reviewed.
@@ -4076,9 +4117,34 @@ function createBarcodeConfigTransaction(storage, keys) {
         if (!toast) {
             toast = document.createElement("div");
             toast.id = "pb-box-toast";
+            toast.setAttribute("role","status");
+            toast.setAttribute("aria-live","polite");
             document.body.appendChild(toast);
         }
         return toast;
+    }
+
+    async function showPricingNotice() {
+        showToast(uiLanguage === "es-MX" ? "Precio y descuento manuales desactivados" : "员工手机不能手动改价或打折", "error", 3000);
+    }
+
+    function displayScanResult(result, product, added) {
+        if (!Number.isFinite(added) || !Number.isFinite(result.quantity)) return;
+        const es = uiLanguage === "es-MX";
+        const current = (typeof unsafeWindow === "undefined" ? window : unsafeWindow).__pbBoxBarcodeNativeBridgeV1?.posStore?.getOrder?.();
+        if (String(current?.uuid) !== result.orderUuid) {
+            showToast(es ? "Escaneo aplicado al pedido original" : "扫码已加到原订单", "success", 2500);
+            return;
+        }
+        // The exact UUID also matches rows that Owl mounts after the scan, without scrolling or stealing focus.
+        let style = document.getElementById("pb-last-scan-style");
+        if (!style) { style = document.createElement("style"); style.id = "pb-last-scan-style"; document.head.append(style); }
+        style.textContent = ".product-screen .orderline.pbcu-" + CSS.escape(result.lineUuid) +
+            "{box-shadow:inset 4px 0 #087b52!important;background-color:#e6f6ee!important}";
+        const fmt = new Intl.NumberFormat(es ? "es-MX" : "zh-CN", {maximumFractionDigits:6});
+        const delta = (added > 0 ? "+" : "") + fmt.format(added);
+        showToast((product || (es ? "Producto" : "商品")) + "  " + delta + " · " +
+            (es ? "Total en línea " : "此行共 ") + fmt.format(result.quantity), "success", 3200);
     }
 
     function showToast(message, type = "working", duration = 0) {

@@ -7,7 +7,7 @@
 // @name:es-MX    手机专用｜购物车库存
 // @name:en       手机专用｜购物车库存
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.25.4
+// @version      1.0.25.5
 // @tag          手机专用
 // @description  手机专用。分组查看购物车里的商品、单位和库存。
 // @author       Playbox
@@ -32,6 +32,7 @@ function setCatalogueStyle() {
     const style = document.createElement("style");
     const pane = "body.pos .product-screen > .rightpane:has(> .switchpane)";
     const card = pane + " .product-list:not(.category-list) > article.product";
+    const photoCard = card + ".flex-column:has(> .product-img)";
     const review = pane + " > .switchpane > .btn-switchpane.review-button";
     style.textContent = `
         ${pane} > .switchpane:has(> .review-button) > .btn-switchpane.pay-button,
@@ -46,7 +47,22 @@ function setCatalogueStyle() {
         ${card} > .product-img > img {
             width:100%;height:100%;object-fit:contain!important;object-position:center;
         }
-        ${card}.flex-column > .product-img.ratio::before {padding-top:62.5%}
+        /* The native h-100 caption competes with the image for height in a flex column. */
+        ${photoCard} {
+            display:grid!important;grid-template-columns:minmax(0,1fr);
+            grid-template-rows:minmax(0,1fr) auto;width:100%;min-width:0;max-height:10rem;aspect-ratio:16/15;
+        }
+        ${photoCard} > .product-img {min-height:0;height:100%}
+        ${photoCard} > .product-img.ratio::before {display:none}
+        ${photoCard} > .product-img > img {background-color:var(--bs-body-bg,#fff)!important}
+        ${photoCard} > .product-content {
+            display:flex;align-items:center;gap:2px;height:auto!important;
+            margin-block:0!important;padding:2px 5px!important;min-height:calc(2.4em + 4px);
+        }
+        ${photoCard} > .product-content > .product-name {flex:1;min-width:0;line-height:1.2!important;overflow-wrap:anywhere}
+        ${photoCard} > .product-content > .product-cart-qty {
+            position:static!important;align-self:flex-end;flex:none;margin:0!important;padding-inline:4px!important;
+        }
         ${card} {border-bottom-width:4px}
         ${card}:not(:has(> .product-img)) {min-height:5rem}
         ${card}.flex-row-reverse {min-height:48px;margin-block:2px!important}
@@ -96,7 +112,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-cart")) return;
-document.documentElement?.setAttribute("data-pb-suite-cart","1.0.25.4");
+document.documentElement?.setAttribute("data-pb-suite-cart","1.0.25.5");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */

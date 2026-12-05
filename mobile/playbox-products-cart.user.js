@@ -7,7 +7,7 @@
 // @name:es-MX    手机专用｜购物车库存
 // @name:en       手机专用｜购物车库存
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.25.2
+// @version      1.0.25.3
 // @tag          手机专用
 // @description  手机专用。分组查看购物车里的商品、单位和库存。
 // @author       Playbox
@@ -30,9 +30,26 @@ if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webc
 // Odoo builds this switch bar only for its mobile product catalogue.
 function setCatalogueStyle() {
     const style = document.createElement("style");
+    const pane = "body.pos .product-screen > .rightpane:has(> .switchpane)";
+    const card = pane + " .product-list:not(.category-list) > article.product";
+    const review = pane + " > .switchpane > .btn-switchpane.review-button";
     style.textContent = `
-        body.pos .product-screen > .rightpane > .switchpane:has(> .review-button) > .btn-switchpane.pay-button {
+        ${pane} > .switchpane:has(> .review-button) > .btn-switchpane.pay-button,
+        ${pane} .product-list.category-list {
             display: none !important;
+        }
+        ${card}.flex-column > .product-img.ratio::before {padding-top:62.5%}
+        ${card} {border-bottom-width:4px}
+        ${card}:not(:has(> .product-img)) {min-height:5rem}
+        ${card}.flex-row-reverse {min-height:48px;margin-block:2px!important}
+        ${card}.flex-row-reverse > .product-img {max-width:clamp(48px,14vw,64px);align-self:center}
+        ${card}.flex-row-reverse .product-name.no-image {aspect-ratio:auto}
+        ${review} {min-height:56px;padding:4px 10px;line-height:1.2;font-size:16px}
+        ${review} > small {font-size:13px}
+        @media (max-width:767.98px), (max-width:1024px) and (pointer:coarse) {
+            body.pos .pos-topheader .pos-rightheader .status-buttons > button.btn-light:has(> i.fa-barcode):not(#pb-box-settings-btn) {
+                display:none!important;
+            }
         }
     `;
     (document.head || document.documentElement).append(style);
@@ -71,7 +88,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-cart")) return;
-document.documentElement?.setAttribute("data-pb-suite-cart","1.0.25.2");
+document.documentElement?.setAttribute("data-pb-suite-cart","1.0.25.3");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -192,6 +209,29 @@ const PBUI = PBLanguage.create({
 });
 const pbUiText = (zh,es) => PBUI.get() === "es-MX" ? es : zh;
 const pbUiPair = (zh,es) => ({toString:()=>String(pbUiText(zh,es))});
+const reviewButtonSelector = ".product-screen > .rightpane > .switchpane > .review-button";
+const reviewButtons = document.getElementsByClassName("review-button");
+let reviewText;
+function labelCatalogueReview() {
+    if (!reviewText?.isConnected) {
+        const button = document.querySelector(reviewButtonSelector);
+        if (!button) return;
+        const title = button.querySelector(":scope > span.d-block") || button;
+        reviewText = Array.from(title.childNodes).find(n => n.nodeType === Node.TEXT_NODE && n.data.trim());
+    }
+    const label = pbUiText("核对购物车","Revisar carrito");
+    if (reviewText && reviewText.data !== label) reviewText.data = label;
+}
+labelCatalogueReview();
+PBUI.subscribe(labelCatalogueReview);
+new MutationObserver(records => {
+    // Keep Odoo's button, text node, click handler and live item count.
+    if (!reviewText?.isConnected) {
+        if (reviewButtons.length) labelCatalogueReview();
+    } else if (records.some(r => r.target === reviewText)) {
+        labelCatalogueReview();
+    }
+}).observe(document.body,{childList:true,subtree:true,characterData:true});
 if (typeof GM_registerMenuCommand === "function") {
  GM_registerMenuCommand("界面语言：中文 / Idioma: 中文",()=>PBUI.set("zh-CN"));
  GM_registerMenuCommand("界面语言：Español (México)",()=>PBUI.set("es-MX"));

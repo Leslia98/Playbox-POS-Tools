@@ -16,10 +16,11 @@
 | [库存｜按颜色拆分制造单](./playbox-color-manufacturing.user.js) | 拆色与制造 | 1.0.20 |
 | [收银｜商品百分比折扣](./playbox-discount.user.js) | 优惠 | 0.2.14 |
 | [收银｜小盒码与包装换算](./playbox-packaging-barcodes.user.js) | 包装条码与单位 | 1.0.24 |
-| [收银｜购物车分组与商品库存](./playbox-products-cart.user.js) | 商品与购物车 | 1.0.20 |
+| [收银｜购物车分组与商品库存](./playbox-products-cart.user.js) | 商品与购物车 | 1.0.25 |
+| [收银｜购物车数字键盘](./playbox-cart-keypad.user.js) | 购物车下方开关、手机双行键盘、电脑侧边键盘 | 1.0.0 |
 | [收银｜小票与确认单打印](./playbox-receipt-printing.user.js) | 小票与打印 | 1.0.21 |
 | [收银｜现金存入与支出明细](./playbox-cash-details.user.js) | 现金明细 | 1.0.20 |
-| [收银｜切单与付款快捷键](./playbox-ui-shortcuts.user.js) | 界面与快捷操作 | 1.0.24 |
+| [收银｜切单与付款快捷键](./playbox-ui-shortcuts.user.js) | 界面与快捷操作 | 1.0.29 |
 | [收银｜订单同步到后台、复制与退款](./playbox-order-tools.user.js) | 订单工具 | 1.0.22 |
 | [盘点｜HR27 实盘同步到表格](./playbox-hr27-stocktake.user.js) | HR27 盘点实时填表 | 1.0.3 |
 
@@ -32,5 +33,7 @@ HR27 盘点在每个站点单独绑定表格。首次为一个站点配置时，
 在 POS 商品页，按 F11 将当前订单同步为后台销售单。订单工具还支持复制已付款订单和整单退款。
 
 配货支持单件码和小盒码。POS 商品页可用 ← → 切换已有订单，选中商品后用 ↑ ↓ 切换数量（Cant.）和价格（Precio）。
+
+手机 Edge 可直接导入[购物车搜索与独立数字键盘测试包](./previews/Playbox-Mobile-Cart-Keypad.zip)。在暴力猴中关闭「收银｜切单与付款快捷键」，刷新 POS，选中商品后点购物车下方的键盘图标。电脑要同时使用侧边键盘和切单、付款快捷键，可启用「收银｜购物车数字键盘」和 1.0.29 或以上的「收银｜切单与付款快捷键」。
 
 [所有发布记录](https://github.com/Leslia98/Playbox-POS-Tools/releases) · [优惠和调货的历史说明](./usage-0.2.2.txt)

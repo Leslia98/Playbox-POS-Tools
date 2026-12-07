@@ -8,7 +8,7 @@
 
 | 脚本与用途 | 原名称 | 版本 |
 | --- | --- | --- |
-| [配货｜订单扫码配货](./playbox-fulfillment.user.js) | 配货中心 正式版 | 1.2.18.19 |
+| [配货｜订单扫码配货](./playbox-fulfillment.user.js) | 配货中心 正式版 | 1.2.18.20 |
 | [补货｜缺货提醒与货源](./playbox-replenishment.user.js) | 补货提醒 | 0.1.31 |
 | [调货｜创建内部调拨单](./playbox-transfer.user.js) | 快捷调货 | 0.2.19 |
 | [调货｜仓库路线与收藏](./playbox-warehouse-routes.user.js) | 仓库路线与收藏 | 1.0.26 |

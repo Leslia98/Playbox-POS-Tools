@@ -1,32 +1,32 @@
 // ==UserScript==
-// @name         Playbox Odoo - 配货中心 正式版
-// @name:zh       配货｜订单扫码配货
-// @name:zh-CN    配货｜订单扫码配货
-// @name:zh-Hans  配货｜订单扫码配货
-// @name:es       Surtido · Escanear pedidos
-// @name:es-MX    Surtido · Escanear pedidos
-// @name:en       Fulfillment · Scan orders
-// @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.2.18.19
+// @name         Playbox Odoo - 配货中心 测试库专用
+// @name:zh       配货｜订单扫码配货（测试库）
+// @name:zh-CN    配货｜订单扫码配货（测试库）
+// @name:zh-Hans  配货｜订单扫码配货（测试库）
+// @name:es       Surtido · Escanear pedidos (pruebas)
+// @name:es-MX    Surtido · Escanear pedidos (pruebas)
+// @name:en       Fulfillment · Scan orders (test)
+// @namespace    https://pb-11-23.odoo.com/playbox-suite/qa
+// @version      1.2.18.20
 // @description  按客户订单扫码配货、核对和补开配货单。
 // @author       Playbox
 // @run-at       document-start
-// @match        https://*/pos/ui*
-// @match        https://*/odoo*
-// @match        https://*/web*
+// @match        https://pb-11-23.odoo.com/pos/ui*
+// @match        https://pb-11-23.odoo.com/odoo*
+// @match        https://pb-11-23.odoo.com/web*
 // @noframes
 // @grant        GM_xmlhttpRequest
 // @grant        unsafeWindow
 // @connect      docs.google.com
-// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-fulfillment.user.js
-// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-fulfillment.user.js
+// @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/develop/test/playbox-fulfillment.user.js
+// @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/develop/test/playbox-fulfillment.user.js
 // ==/UserScript==
 
 (function () {
 'use strict';
 
 const posPage = /^\/pos\/ui(?:\/|$)/.test(location.pathname);
-if (window.top !== window.self || location.protocol !== "https:" || !(posPage || /^\/(?:odoo|web)(?:\/|$)/.test(location.pathname))) return;
+if (window.top !== window.self || location.origin !== "https://pb-11-23.odoo.com" || !(posPage || /^\/(?:odoo|web)(?:\/|$)/.test(location.pathname))) return;
 // Backend service endpoints and sign-in pages are outside the Odoo application.
 if (/^\/web\/(?:login|signup|reset_password|database|session|dataset|assets|webclient|image|content|static)(?:\/|$)/.test(location.pathname)) return;
 
@@ -55,8 +55,8 @@ else startWhenOdooReady();
 function startFulfillment() {
 const PBFUL_ENTRY_MARKER = /^\/pos\/ui(?:\/|$)/.test(location.pathname) ? "data-pb-suite-fulfillment-pos" : "data-pb-suite-fulfillment-workspace";
 if (document.documentElement?.hasAttribute(PBFUL_ENTRY_MARKER)) return;
-document.documentElement?.setAttribute(PBFUL_ENTRY_MARKER,"1.2.18.19");
-document.documentElement?.setAttribute("data-pbful-installation","unified:1.2.18.19");
+document.documentElement?.setAttribute(PBFUL_ENTRY_MARKER,"1.2.18.20");
+document.documentElement?.setAttribute("data-pbful-installation","unified:1.2.18.20");
 
 
 
@@ -1289,7 +1289,7 @@ if(document.body)pbEnsureLanguageEntry();else document.addEventListener("DOMCont
 
 (function () {
 const PBFUL_MODE = /^\/pos\/ui(?:\/|$)/.test(location.pathname) ? "desktop" : "workspace";
-const PBFUL_VERSION = "1.2.18.19";
+const PBFUL_VERSION = "1.2.18.20";
 
 (function () {
     "use strict";
@@ -1505,6 +1505,41 @@ function normalizeDashboardPreferences(record) {
     };
 
     const flowStateDomains = createFlowStateDomains(state);
+
+    // A slow order keeps its own FIFO (including when reopened). Other orders
+    // must not inherit its pending writes, shared-read lock or optimistic rows.
+    function bindOrderUploads(runtime, save) {
+        const queues = new Map();
+        const initial = () => ({
+            mutationQueue: Promise.resolve(), queuedMutations: 0, mutationSyncing: false,
+            offlineFlushing: false, sharedPulling: false, quantitySaveEpoch: 0,
+            pendingQuantityOps: new Map(), saveError: '', offlineBlockedOrders: runtime.offlineBlockedOrders
+        });
+        const idle = initial();
+        const currentId = () => Number(runtime.detail?.picking.id || 0);
+        function forOrder(id) {
+            id = Number(id || 0);
+            if (!queues.has(id)) queues.set(id, initial());
+            return queues.get(id);
+        }
+        for (const key of Object.keys(idle)) {
+            if (key === 'offlineBlockedOrders') continue;
+            Object.defineProperty(key === 'sharedPulling' ? runtime : save, key, {
+                configurable: true, enumerable: true,
+                get: () => (queues.get(currentId()) || idle)[key],
+                set: value => { forOrder(currentId())[key] = value; }
+            });
+        }
+        return forOrder;
+    }
+    const uploadsForOrder = bindOrderUploads(state, flowStateDomains.save);
+
+    function uploadContextActive(pickingId, token) {
+        return Number(state.detail?.picking.id) === Number(pickingId) && state.session?.token === token;
+    }
+    function deferredOrderUpload() {
+        return Object.assign(new Error(pbUiText('已保留在原单待同步。','Pendiente de sincronizar en el pedido original.')), {code:'UPLOAD_DEFERRED', requiresVerification:true});
+    }
 
     PBUI.subscribe(value => {
         state.lang = value === "es-MX" ? "es" : "zh";
@@ -3699,12 +3734,12 @@ function pbCanUsePosPrepickForRepaidSale({snapshot, saleLines, priorLines, prior
             detail.request?.x_pb_change_pending,detail.request?.x_pb_state]);
     }
     async function syncSalesDetail(options={}) {
-        const prior=state.detail;
+        const prior=state.detail, token=state.session?.token;
         const fresh=await loadDetail(prior.row, { catalog: options.manual ? null : prior });
-        if(state.detail?.picking.id!==prior.picking.id)return {stale:true};
+        if(!uploadContextActive(prior.picking.id,token))return {stale:true};
         if(options.expectedEventId && (!fresh.sharedEvents.some(e=>Core.normalizeSharedEvent(e).name===options.expectedEventId) || fresh.tech.eventSync?.rejectedEvents?.some(e=>e.id===options.expectedEventId))) throw Object.assign(new Error(t('saleStale')), {code:'ORDER_CHANGED'});
         if(options.writeAggregate!==false && salesTechFingerprint(fresh.tech)!==salesTechFingerprint(fresh.storedTech) && !['done','cancel'].includes(fresh.picking.state) && !saleChanged(fresh) && Core.isSharedMode(fresh.tech)) await writeTech(fresh,fresh.tech,fresh.moves);
-        if(state.detail?.picking.id!==prior.picking.id)return {stale:true};
+        if(!uploadContextActive(prior.picking.id,token))return {stale:true};
         state.detail=fresh;
         if(isReadOnlyDetail(fresh)) enterReadOnlyDetail(fresh);
         state.lastSharedPullAt=Date.now();
@@ -4628,12 +4663,13 @@ function pbCanUsePosPrepickForRepaidSale({snapshot, saleLines, priorLines, prior
         if (!canPullDetail()) return { changed: false, skipped: true };
         if (state.sharedPulling || state.confirmingRequestId) return { changed: false, busy: true };
         if (state.detail?.review) return syncReviewState(options);
-        if(isSale(state.detail)) {state.sharedPulling=true;try{return await syncSalesDetail(options);}finally{state.sharedPulling=false;updateSyncIndicator();}}
+        const uploads = uploadsForOrder(state.detail.picking.id);
+        if(isSale(state.detail)) {uploads.sharedPulling=true;try{return await syncSalesDetail(options);}finally{uploads.sharedPulling=false;updateSyncIndicator();}}
         const isRequest = Boolean(state.detail.request);
         const context = { pickingId: Number(state.detail.picking.id), requestId: Number(state.detail.request?.id || 0), row: state.detail.row, token: state.session?.token || null };
         const contextActive = () => Boolean(state.detail && Number(state.detail.picking.id) === context.pickingId &&
             Number(state.detail.request?.id || 0) === context.requestId && (state.session?.token || null) === context.token);
-        state.sharedPulling = true;
+        uploads.sharedPulling = true;
         if (options.manual) updateSyncIndicator();
         try {
             if (options.reconcile !== false && isRequest && !m2oId(state.detail.request?.x_pb_picking_id)) {
@@ -4739,7 +4775,7 @@ function pbCanUsePosPrepickForRepaidSale({snapshot, saleLines, priorLines, prior
 
             return { changed, aggregateDirty, events, tech: state.detail.tech };
         } finally {
-            state.sharedPulling = false;
+            uploads.sharedPulling = false;
             updateSyncIndicator();
         }
     }
@@ -5222,16 +5258,19 @@ function pbCanUsePosPrepickForRepaidSale({snapshot, saleLines, priorLines, prior
         state.bulkAction = context; render();
         try {
             if (state.quantityDrafts.size || !navigator.onLine || offlineQueue().some(op => Number(op.pickingId) === context.pickingId)) throw new Error(t('bulkNeedSync'));
-            if (!await showPrompt(t('bulkUndoConfirm'), 'confirm', { title: t('bulkUndo'), confirmLabel: t('bulkUndo') })) return { cancelled: true };
-            while (state.sharedPulling) await sleep(25);
+            if (!await showPrompt(t('bulkUndoConfirm'), 'confirm', { title: t('bulkUndo'), confirmLabel: t('bulkUndo'), onConfirm: () => { context.confirmed = true; } })) return { cancelled: true };
+            while (state.bulkAction === context && state.sharedPulling) await sleep(25);
+            if (state.bulkAction !== context) return { cancelled:true };
             await syncSharedState({ writeAggregate: false, renderView: false });
+            if (state.bulkAction !== context) return { cancelled:true };
             if (Number(state.detail?.picking.id) !== context.pickingId || state.session?.token !== context.token) throw Object.assign(new Error(t('bulkChanged')), { code: 'STALE_CONTEXT' });
             assertBulkWritable(); assertNotValidating();
             if (bulkUndoRecord()?.batchId !== record.batchId) throw Object.assign(new Error(t('undoExpired')), { code: 'UNDO_STALE' });
+            context.uploading = true;
             const result = await queueOperation({ id: Core.makeId('restore'), scope: 'bulk_restore', type: 'restore', pickingId: context.pickingId, bulkId: context.id, bulkBaseline: record.fingerprint, baseline: record.baseline, expectedRevision: record.revision, snapshot: record.snapshot, batchId: record.batchId, source: 'bulk_undo', at: new Date().toISOString(), quiet: true });
-            if (result.ok && !result.offline) { saveUndoRecord(context.pickingId, null); state.lastAction = null; toast(t('bulkUndoSaved'), 'ok'); }
+            if (result.ok && !result.offline) { saveUndoRecord(context.pickingId, null); if (state.bulkAction === context) { state.lastAction = null; toast(t('bulkUndoSaved'), 'ok'); } }
             return result;
-        } finally { if (state.bulkAction === context) state.bulkAction = null; render(); focusScan(); }
+        } finally { if (state.bulkAction === context) { state.bulkAction = null; render(); focusScan(); } }
     }
 
     function validationProblems(detail = state.detail) {
@@ -5357,7 +5396,7 @@ function pbCanUsePosPrepickForRepaidSale({snapshot, saleLines, priorLines, prior
         if (state.bulkAction || state.mutationSyncing || state.offlineFlushing || state.scanProcessing || state.scanQueue.length) return toast(t('bulkBusy'), 'warn');
         assertBulkWritable();
         const context = { id: Core.makeId('batch'), pickingId: Number(state.detail.picking.id), token: state.session.token, kind };
-        const contextActive = () => state.detail && Number(state.detail.picking.id) === context.pickingId && state.session?.token === context.token;
+        const contextActive = () => state.bulkAction === context && uploadContextActive(context.pickingId, context.token);
         state.bulkAction = context;
         render();
         try {
@@ -5383,7 +5422,8 @@ function pbCanUsePosPrepickForRepaidSale({snapshot, saleLines, priorLines, prior
             const operations = makeBulkOperations(state.detail, kind, context.id);
             // Requests also reconcile the POS link here. A no-op has no later save to verify it.
             if (state.detail.request || !operations.length) {
-                while (state.sharedPulling) await sleep(25);
+                while (contextActive() && state.sharedPulling) await sleep(25);
+                if (!contextActive()) return {cancelled:true};
                 const check = await syncSharedState({ writeAggregate: false, renderView: false });
                 if (check.stale || check.busy || check.skipped) throw Object.assign(new Error(t('bulkChanged')), { code: 'ORDER_CHANGED' });
             }
@@ -5400,22 +5440,25 @@ function pbCanUsePosPrepickForRepaidSale({snapshot, saleLines, priorLines, prior
             context.previewOp = operation;
             render();
             context.timing?.('preview');
+            context.uploading = true;
             const result = await queueOperation(operation);
+            if (!contextActive()) return result;
             if (!result.ok || result.offline) {
                 toast(result.offline
                     ? (state.lang === 'es' ? 'Cambio en lote pendiente de sincronizar.' : '批量操作待同步。')
                     : t('bulkChanged'), 'warn');
                 return { ok: false, completed: 0, total: operations.length, offline: Boolean(result.offline), error: result.error };
             }
-            if (!contextActive()) throw Object.assign(new Error(t('bulkChanged')), { code: 'STALE_CONTEXT' });
             const completed = operations.length;
             rememberBulkUndo(state.detail, undoBefore, kind, context.id, undoStartEventId);
             state.lastAction = null;
             toast(`${title} · ${t('bulkSaved')} ${completed}/${operations.length}`, 'ok', 3500);
             return { ok: true, completed, total: operations.length };
+        } catch (error) {
+            if (state.bulkAction !== context) return {cancelled:true};
+            throw error;
         } finally {
-            if (state.bulkAction === context) state.bulkAction = null;
-            render(); focusScan();
+            if (state.bulkAction === context) { state.bulkAction = null; render(); focusScan(); }
             context.timing?.('controls ready');
         }
     }
@@ -5518,7 +5561,7 @@ function inspectOfflineQueue(storage, baseKey) {
         }
 
         enqueue(op) {
-            const state = this.runtime, flow = this.flow, task = this.task;
+            const state = this.runtime, task = this.task;
             const {
                 Core,
                 applyOnline,
@@ -5558,6 +5601,9 @@ function inspectOfflineQueue(storage, baseKey) {
             op = { ...op, pickingId: op.pickingId || task.detail?.picking?.id, durableRequired:true };
             const guardError=guardQuantityOperation(op);
             if(guardError)return rejectedQuantityOperation(op,guardError);
+            const token = task.session?.token;
+            const active = () => uploadContextActive(op.pickingId, token);
+            const flow = uploadsForOrder(op.pickingId);
             if (task.detail?.request && quantityOperation(op)) op = { ...op, requestVersion: Number(task.detail.request.x_pb_version) };
             const quantity = quantityOperation(op);
             const epoch = flow.quantitySaveEpoch;
@@ -5587,14 +5633,15 @@ function inspectOfflineQueue(storage, baseKey) {
                     // have its own active saves in the same durable outbox; its
                     // immutable IDs and device lock already protect server replay.
                     const pickingId = Number(op.pickingId);
+                    if (!active()) throw deferredOrderUpload();
                     if (flow.offlineBlockedOrders.has(pickingId)) {
                         const pending = offlineQueue().filter(item => Number(item.pickingId)===pickingId);
                         if (pending[0]?.id===op.id && !flow.offlineFlushing) flow.offlineBlockedOrders.delete(pickingId);
                     }
                     if (!navigator.onLine || flow.offlineBlockedOrders.has(pickingId)) throw new Error('offline: preceding operation is pending');
-                    const result = await applyOnline(op);
+                    const result = await applyOnline(op, token);
                     removeOfflineOperation(op.id);
-                    if (!result.contextActive) return { ok: true, result };
+                    if (!active() || !result.contextActive) return { ok: true, result };
                     const completed = task.detail && Core.canFinalize(task.detail.tech, task.detail.moves);
                     const move = task.detail?.moves.find(item => Number(item.id) === Number(op.moveId));
                     const lineExcess = move ? Math.max(0, Number(task.detail.tech.counts?.[String(move.id)] || 0) - Core.demandOf(move)) : 0;
@@ -5617,8 +5664,9 @@ function inspectOfflineQueue(storage, baseKey) {
                     return { ok: true, result };
                 } catch (error) {
                     if (error.code === 'DEPENDENT_CANCELLED') return {ok:false, cancelled:true, error};
-                    if (isNetworkError(error) || error.requiresVerification) {
+                    if (!active() || isNetworkError(error) || error.requiresVerification) {
                         flow.offlineBlockedOrders.add(Number(op.pickingId));
+                        if (!active()) return { ok:true, offline:true, pendingId:op.id };
                         const pending = offlineQueue();
                         if (Number(task.detail?.picking?.id) === Number(op.pickingId)) optimisticOperation(op); flow.saveError = "";
                         toast(state.lang === "es" ? `Servidor pendiente de confirmar: ${pending.length} registros guardados en este dispositivo` : `服务器尚未确认：本机保留 ${pending.length} 条记录，恢复后核对同步`, "warn", 6000);
@@ -5628,16 +5676,18 @@ function inspectOfflineQueue(storage, baseKey) {
                         removeOfflineOperation(op.id);
                         flow.saveError = error.message || String(error);
                         if (quantityOperation(op) && Number(task.detail?.picking?.id)===Number(op.pickingId)) rejectedQuantityOperation(op,error);
-                        else handleMutationError(error);
+                        else if (active()) handleMutationError(error);
                         return { ok: false, error };
                     }
                 } finally {
                     flow.pendingQuantityOps.delete(op.id);
                     flow.queuedMutations = Math.max(0, flow.queuedMutations - 1);
                     flow.mutationSyncing = false;
-                    if (!op.scope || op.scope === 'order') renderQuantityFeedback();
-                    else if (!op.bulkId || state.bulkAction?.id !== op.bulkId) render();
-                    focusScan();
+                    if (active()) {
+                        if (!op.scope || op.scope === 'order') renderQuantityFeedback();
+                        else if (!op.bulkId || state.bulkAction?.id !== op.bulkId) render();
+                        focusScan();
+                    } else updateSyncIndicator();
                 }
             });
             return flow.mutationQueue;
@@ -5645,19 +5695,19 @@ function inspectOfflineQueue(storage, baseKey) {
         }
 
         flush(options = {}) {
-            const state = this.runtime, flow = this.flow, task = this.task;
-            const {
-
-            } = this.dependencies;
+            const id = this.task.detail?.picking.id;
+            const token = this.task.session?.token;
+            const flow = uploadsForOrder(id);
             // Never race the live save queue or replay a pending event twice.
-            const flushing = flow.mutationQueue.then(() => this.flushUnlocked(options));
+            const flushing = flow.mutationQueue.then(() => id && !uploadContextActive(id, token)
+                ? { synced:0, needsOrder:true } : this.flushUnlocked(options, flow, id, token));
             flow.mutationQueue = flushing.catch(() => {});
             return flushing;
 
         }
 
-        async flushUnlocked(options = {}) {
-            const state = this.runtime, flow = this.flow, task = this.task;
+        async flushUnlocked(options, flow, pickingId, token) {
+            const state = this.runtime, task = this.task;
             const {
                 applyOnline,
                 assertOfflineQueueHealthy,
@@ -5685,7 +5735,7 @@ function inspectOfflineQueue(storage, baseKey) {
                 updateSyncIndicator();
                 return { synced: 0, remaining: pending.length, offline: true };
             }
-            if (!task.detail || !task.session) {
+            if (!pickingId || !task.detail || !task.session) {
                 if (manual) toast(t("openOrderToSync"), "warn", 4500);
                 updateSyncIndicator();
                 return { synced: 0, remaining: pending.length, needsOrder: true };
@@ -5703,9 +5753,10 @@ function inspectOfflineQueue(storage, baseKey) {
             let synced = 0;
             try {
                 for (const op of relevant) {
+                    if (!uploadContextActive(pickingId, token)) break;
                     if (!offlineQueue().some(item => item.id === op.id)) continue;
                     try {
-                        await applyOnline(op);
+                        await applyOnline(op, token);
                         // New offline operations may have arrived while this upload was awaiting the server.
                         removeOfflineOperation(op.id);
                         pending = offlineQueue();
@@ -5715,6 +5766,7 @@ function inspectOfflineQueue(storage, baseKey) {
                             setScanFeedback(pbUiText("服务器已保存","Guardado en servidor"), "ok", feedback);
                         }
                     } catch (error) {
+                        if (error.code === 'UPLOAD_DEFERRED' || !uploadContextActive(pickingId, token)) break;
                         if (error.code==="EVENT_REJECTED" && error.eventError?.id===op.id &&
                             error.eventError.code==="EDIT_COUNT_CHANGED" && op.type==="set" &&
                             Number(task.detail?.picking?.id)===targetPickingId) {
@@ -5738,7 +5790,8 @@ function inspectOfflineQueue(storage, baseKey) {
                 }
             } finally {
                 flow.offlineFlushing = false;
-                render(); focusScan();
+                if (uploadContextActive(pickingId, token)) { render(); focusScan(); }
+                else updateSyncIndicator();
             }
             const currentRemaining = offlineQueue().filter((item) => Number(item.pickingId) === targetPickingId).length;
             if (!currentRemaining) flow.offlineBlockedOrders?.delete(targetPickingId);
@@ -5751,7 +5804,7 @@ function inspectOfflineQueue(storage, baseKey) {
                         return this.flush({manual:false});
                 }).catch(handleMutationError);
             }
-            if (synced && currentRemaining) toast(`已同步 ${synced} 条，本单仍有 ${currentRemaining} 条待上传`, "warn", 4000);
+            if (synced && currentRemaining && uploadContextActive(pickingId, token)) toast(`已同步 ${synced} 条，本单仍有 ${currentRemaining} 条待上传`, "warn", 4000);
             return { synced, remaining: pending.length, currentRemaining };
 
         }
@@ -5820,18 +5873,20 @@ function inspectOfflineQueue(storage, baseKey) {
         } catch (_error) { /* online retry will report the authoritative error */ }
     }
 
-    async function applyOnline(op) {
-        return withDeviceMutationLock(op.pickingId, () => applyOnlineUnlocked(op));
+    async function applyOnline(op, token = state.session?.token) {
+        return withDeviceMutationLock(op.pickingId, () => applyOnlineUnlocked(op, token));
     }
 
-    async function applyOnlineUnlocked(op) {
+    async function applyOnlineUnlocked(op, token) {
+        const active = () => uploadContextActive(op.pickingId, token);
+        if (!active()) throw deferredOrderUpload();
         if (op.legacyPostpaid) return applyLegacyReviewPending(op);
-        if (!state.detail || Number(op.pickingId) !== Number(state.detail.picking.id)) throw Object.assign(new Error(pbUiText("配货页面已经切换，本次操作未提交","Cambió la vista de surtido. No se envió esta operación.")), { code: "STALE_CONTEXT" });
         if (op.durableRequired && !offlineQueue().some(item => item.id === op.id)) throw Object.assign(new Error('Pending operation was withdrawn'), {code:'DEPENDENT_CANCELLED'});
         assertWritableDetail();
         const context = { pickingId: Number(op.pickingId), row: state.detail.row, session: state.session ? { ...state.session } : null };
         if (!context.session?.shared || !Core.isSharedMode(state.detail.tech)) throw Object.assign(new Error(pbUiText("请先加入多设备配货","Primero únete al surtido compartido.")), { code: "SHARED_SESSION_REQUIRED" });
-        while (state.sharedPulling) await sleep(25);
+        while (active() && state.sharedPulling) await sleep(25);
+        if (!active()) throw deferredOrderUpload();
         // Order-link reconciliation belongs to the regular poll. Counts are
         // checked here, then the aggregate is written once after this event.
         const batch = op.bulkId && op.bulkId === state.bulkAction?.id ? state.bulkAction : null;
@@ -5839,8 +5894,8 @@ function inspectOfflineQueue(storage, baseKey) {
         const beforeSave = await syncSharedState({ writeAggregate: false, renderView: false, reconcile: false });
         batch?.timing?.('order checked');
         let detail = state.detail;
+        if (!active() || beforeSave.stale || beforeSave.busy || beforeSave.skipped) throw deferredOrderUpload();
         assertWritableDetail(detail);
-        if (!detail || Number(detail.picking.id) !== context.pickingId || state.session?.token !== context.session.token) throw Object.assign(new Error(pbUiText("配货页面已经切换，本次操作未提交","Cambió la vista de surtido. No se envió esta operación.")), { code: "STALE_CONTEXT" });
         if (["done", "cancel"].includes(detail.picking.state)) throw Object.assign(new Error(pbUiText("交货单已完成或取消，扫码已停止","La entrega está terminada o cancelada. Se detuvo la lectura.")), { code: "TERMINAL" });
         // The event log is authoritative even after the 200-entry appliedOps cache expires.
         const existingEvent = sharedOperationRecord(detail, op.id);
@@ -5853,7 +5908,7 @@ function inspectOfflineQueue(storage, baseKey) {
         }
         if (batch?.expectedCounts) {
             assertBulkWritable();
-            if (beforeSave.busy || beforeSave.skipped || beforeSave.stale || bulkFingerprint(detail, true) !== batch.expectedCounts)
+            if (bulkFingerprint(detail, true) !== batch.expectedCounts)
                 throw Object.assign(new Error(t('bulkChanged')), { code: 'ORDER_CHANGED' });
         }
         if (detail.request?.x_pb_state === "cancelled") throw Object.assign(new Error(t("orderCancelledNotice")), { code: "ORDER_CANCELLED" });
@@ -5871,6 +5926,7 @@ function inspectOfflineQueue(storage, baseKey) {
             await createSharedEvent(op, detail, context.session, detail.sharedEvents);
         }
         batch?.timing?.('write acknowledged');
+        if (!active()) throw deferredOrderUpload();
         const focus = productFocusForOperation(op, detail);
         // A slow save must not move selection back from a more recently scanned product.
         if (!state.pendingQuantityOps.has(op.id) || state.productFocus?.token === op.id) rememberProductFocus(focus);
@@ -5888,6 +5944,7 @@ function inspectOfflineQueue(storage, baseKey) {
         try {
             synced = await syncSharedState({ expectedEventId: op.id, writeAggregate: true, renderView: false, reconcile: false });
             batch?.timing?.('readback');
+            if (!active() || synced.stale) throw deferredOrderUpload();
             verified = synced.tech;
             if (!verified || verified.eventSync?.rejectedEvents?.some((item) => item.id === op.id)) throw Object.assign(new Error("事件同步校验失败"), { code: "VERIFY_FAILED" });
         } catch (error) {
@@ -5896,11 +5953,11 @@ function inspectOfflineQueue(storage, baseKey) {
             if (error.code !== 'EVENT_REJECTED' && !error.eventError) error.requiresVerification = true;
             throw error;
         }
-        state.lastSavedAt = Date.now();
-        state.saveError = "";
         detail = state.detail;
         const contextActive = detail && Number(detail.picking.id) === context.pickingId && state.session?.token === context.session?.token;
         if (contextActive) {
+            state.lastSavedAt = Date.now();
+            state.saveError = "";
             state.lastMoveId = op.scope !== "extra" && op.type === "inc" ? op.moveId : null;
             state.lastAction = op.type === "inc" ? (op.scope === "extra" ? { scope: "extra", productId: op.productId, amount: Number(op.amount || 1) } : op.scope === "unknown" ? null : { scope: "order", moveId: op.moveId, amount: Number(op.amount || 1) }) : null;
         }
@@ -6118,13 +6175,14 @@ function inspectOfflineQueue(storage, baseKey) {
         if (!state.detail || !navigator.onLine || state.bulkAction || state.validationAction) return;
         const context = {id:Core.makeId('offline-review'), pickingId:Number(state.detail.picking.id), row:state.detail.row, token:state.session?.token, kind:'offline-review'};
         state.bulkAction = context; render();
-        const active = () => Number(state.detail?.picking.id) === context.pickingId && state.session?.token === context.token;
+        const active = () => state.bulkAction === context && uploadContextActive(context.pickingId, context.token);
         try {
             await state.mutationQueue;
+            if (!active()) return;
             await withDeviceMutationLock(context.pickingId, async () => {
-                if (!active()) throw Object.assign(new Error(t('bulkChanged')), {code:'STALE_CONTEXT'});
+                if (!active()) return;
                 const fresh = await loadOfflineReviewDetail(context.row);
-                if (!active()) throw Object.assign(new Error(t('bulkChanged')), {code:'STALE_CONTEXT'});
+                if (!active()) return;
                 const pending = offlineQueue().filter(op => Number(op.pickingId) === context.pickingId);
                 if (!pending.length) {state.detail=fresh;return;}
                 const rejected = new Set((fresh.tech.eventSync?.rejectedEvents || []).map(item => item.id));
@@ -6146,11 +6204,10 @@ function inspectOfflineQueue(storage, baseKey) {
                 const labelById = new Map(withdrawn.map((op,index) => [op.id,labels[index]]));
                 const message = `${es?'Registros ya confirmados; se conservarán':'已在服务器确认，继续保留'}：${accepted.length}\n${es?'Pendientes o rechazados; no se modificarán los registros aceptados':'待上传或已拒绝，不修改服务器已接受的数量'}：${withdrawn.length}\n\n${labels.join('\n')}\n\n${es?'Al confirmar, se archivarán los pendientes en este dispositivo y se retirarán de la cola. Revise los productos físicos y escanee de nuevo según el pedido actual.':'确认后，把以上待上传记录存入本机撤回历史并移出队列。请核对篮内实物，按当前订单重新扫码。'}`;
                 const confirmed = await showPrompt(message, 'confirm', {title:es?'Revisar pendientes':'核对待上传数量', confirmLabel:es?'Confirmar retiro':'确认撤回待上传记录'});
-                if (!confirmed) return;
-                if (!active()) throw Object.assign(new Error(t('bulkChanged')), {code:'STALE_CONTEXT'});
+                if (!confirmed || !active()) return;
                 // Confirmation can take time. Check once more before withdrawing an uncertain write.
                 const verified = await loadOfflineReviewDetail(context.row);
-                if (!active()) throw Object.assign(new Error(t('bulkChanged')), {code:'STALE_CONTEXT'});
+                if (!active()) return;
                 const finalRejected = new Set((verified.tech.eventSync?.rejectedEvents || []).map(item => item.id));
                 accepted = pending.filter(op => {
                     const record = sharedOperationRecord(verified, op.id);
@@ -6166,12 +6223,13 @@ function inspectOfflineQueue(storage, baseKey) {
                 // Keep the verified server snapshot if the final refresh loses the network.
                 state.detail=verified.displayDetail || verified;
                 state.quantityDraftBases.clear(); state.quantityDrafts.clear();state.lastAction=null;state.saveError='';
-                state.detail=await loadDetail(context.row);
+                const refreshed = await loadDetail(context.row);
+                if (!active()) return;
+                state.detail=refreshed;
                 toast(es?'Pendientes retirados. Revise y escanee de nuevo.':'待上传记录已撤回，请核对实物后重新扫码。','ok');
             });
         } finally {
-            if (state.bulkAction===context) state.bulkAction=null;
-            render();focusScan();
+            if (state.bulkAction===context) { state.bulkAction=null; render(); focusScan(); }
         }
     }
 
@@ -9203,8 +9261,9 @@ function inspectOfflineQueue(storage, baseKey) {
         if (isReadOnlyDetail()) return reloadReadOnlyDetail();
         let pending = offlineQueue();
         if (canPullDetail() && navigator.onLine) {
+            const pickingId = state.detail.picking.id, token = state.session?.token;
             if (pending.some((item) => Number(item.pickingId) === Number(state.detail.picking.id))) await flushOffline({ manual: false });
-            const pickingId = state.detail.picking.id;
+            if (!uploadContextActive(pickingId, token)) return;
             const result = await syncSharedState({ manual: true, writeAggregate: true });
             if (state.detail?.picking.id === pickingId) await refreshVisibleDetailStock(true);
             return result;
@@ -9288,7 +9347,8 @@ function inspectOfflineQueue(storage, baseKey) {
     });
     async function canLeaveDetail() {
         if (detailExitPending) return false;
-        if (state.bulkAction) { toast(t("bulkBusy"), "warn"); return false; }
+        const batch = state.bulkAction;
+        if (batch && !['fill','clear','undo','offline-review'].includes(batch.kind)) { toast(t("bulkBusy"), "warn"); return false; }
         closeImagePreview(false);
         if (state.view !== "detail") return true;
         const pickingId = state.detail?.picking?.id;
@@ -9299,10 +9359,10 @@ function inspectOfflineQueue(storage, baseKey) {
         try {
             const validating = state.validationAction && Number(state.validationAction.pickingId) === Number(pickingId);
             if (!validating) commitQuantityInput(root?.activeElement);
-            if (state.scanProcessing || state.queuedMutations)
-                toast(pbUiText("正在处理已扫条码，完成后退出。", "Procesando lecturas. Se cerrará al terminar."), "info", 2200);
-            // Recognition may enqueue writes, and another scan may arrive during a write.
-            // Recheck both queues after every await before releasing the current detail.
+            if (state.scanProcessing)
+                toast(pbUiText("正在识别已扫条码，识别后退出。", "Se saldrá al terminar de identificar los códigos."), "info", 2200);
+            // Recognition and uncommitted edits belong to the visible order. Accepted
+            // operations already have durable IDs; navigation never waits for their RPCs.
             while (sameDetail()) {
                 if (state.scanAlert && state.scanAlert !== initialAlert) return false;
                 if (state.scanProcessing) {
@@ -9310,11 +9370,19 @@ function inspectOfflineQueue(storage, baseKey) {
                     continue;
                 }
                 if (state.scanQueue.length) return false;
-                const saves = state.mutationQueue;
-                await saves;
-                if (!sameDetail() || (state.scanAlert && state.scanAlert !== initialAlert)) return false;
-                if (state.scanProcessing || state.scanQueue.length || saves !== state.mutationQueue) continue;
-                if (validating || !state.quantityDrafts.size) return true;
+                if (validating || !state.quantityDrafts.size) {
+                    if (batch && state.bulkAction === batch) {
+                        if (batch.confirmed && !batch.uploading && !await showPrompt(pbUiText(
+                            "批量修改还在准备。现在离开会停止尚未提交的操作，已提交的记录将保留。继续？",
+                            "El cambio en lote se está preparando. ¿Salir? Se conservarán las operaciones ya enviadas."
+                        ), "confirm")) return false;
+                        if (!sameDetail() || state.scanProcessing || state.scanQueue.length || (!validating && state.quantityDrafts.size)) continue;
+                        if (state.scanAlert && state.scanAlert !== initialAlert) return false;
+                        if (state.bulkAction === batch) state.bulkAction = null;
+                    }
+                    if (state.queuedMutations || state.offlineFlushing) toast(pbUiText("待确认的记录保留在本机，可回原单核对同步。", "Los pendientes se conservan en este equipo. Abra el pedido original para verificarlos."), 'info', 3200);
+                    return true;
+                }
                 const discard = await showPrompt(state.lang === "es" ? "Hay cantidades sin guardar. ¿Descartar estos cambios y volver?" : "还有未保存的数量。要放弃这些数量修改并返回吗？", "confirm", {
                     confirmLabel: state.lang === "es" ? "Descartar y volver" : "放弃修改并返回",
                 });
@@ -9328,9 +9396,6 @@ function inspectOfflineQueue(storage, baseKey) {
     }
 
     async function closeOverlay() {
-        // A slow list read must not trap the user behind the overlay. Opening a
-        // detail and pending quantity/stock operations retain their own guards.
-        if (state.loading && !state.dashboardRefreshing&&!state.detailRequest) return toast(t("openingOrder"), "info");
         if (!await canLeaveDetail()) return;
         cancelDetailRead();cancelDashboardRead();
         closeImagePreview(false);
@@ -9637,7 +9702,7 @@ function inspectOfflineQueue(storage, baseKey) {
             if (act === 'messages-open' || act === 'messages-close') { setMessageDrawer(act === 'messages-open' ? !state.messageDrawerOpen : false, {focus:false,userAction:true}); return; }
             if (isReadOnlyDetail() && (["claim", "force", "camera", "manual-scan", "undo", "exception", "resolve", "validate", "bulk-clear", "bulk-fill"].includes(act) || ["setQty", "extraSet", "extraClear", "extraInc", "extraDec", "unknownDelete", "productAdd", "inc", "dec"].some(key => el.dataset[key]))) return;
             if (el.closest(".pbful-prompt")) return;
-            if (state.bulkAction && !el.dataset.image && !el.dataset.native) return toast(t("bulkBusy"), "warn");
+            if (state.bulkAction && act !== "close" && act !== "back" && !el.dataset.image && !el.dataset.native) return toast(t("bulkBusy"), "warn");
             try {
                 if (act === 'confirm-packed') await confirmPacked();
                 else if (act === "close") await closeOverlay();
@@ -13056,7 +13121,8 @@ async function fulfillmentPay() {
     }
     async function syncReviewState(options={}) {
         const prior=state.detail, token=state.session?.token;
-        state.sharedPulling=true;
+        const uploads=uploadsForOrder(prior.picking.id);
+        uploads.sharedPulling=true;
         if (options.manual) updateSyncIndicator();
         try {
             const fresh=await loadReviewDetail(prior.row,{catalog:prior});
@@ -13069,7 +13135,7 @@ async function fulfillmentPay() {
             const changed = !options.background || !sameReviewView(prior, fresh);
             if(active){state.detail=fresh;state.lastSavedAt=Date.now();state.saveError='';if(fresh.tech.reviewCompleted)enterReadOnlyDetail(fresh);if(changed && options.renderView!==false)render();}
             return {changed,tech:fresh.tech,events:fresh.sharedEvents,reviewDetail:fresh,stale:!active};
-        }finally{state.sharedPulling=false;updateSyncIndicator();}
+        }finally{uploads.sharedPulling=false;updateSyncIndicator();}
     }
     function completeUnifiedReview() { return reviewAcceptanceService.complete(); }
     async function reviewTaskPickingIds(readOptions) {

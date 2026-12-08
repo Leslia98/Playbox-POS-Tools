@@ -1,0 +1,74 @@
+name: Publish universal fulfillment 1.2.18.20
+"on":
+  push:
+    branches: ['publish/fulfillment-1.2.18.20']
+    paths: ['.github/workflows/publish-fulfillment-121820.yml', 'release-inputs/**']
+permissions:
+  contents: write
+concurrency: publish-playbox-fulfillment-121820
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_REPO: Leslia98/Playbox-POS-Tools
+      TAG: fulfillment-1.2.18.20
+      BASE: 2dcc5aa3406e17f9ceec39537d0995809dada391
+      REV: ee316ba43db4116a70c8abc60148225891e6ce90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: publication
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REV }}
+          fetch-depth: 0
+          path: suite
+      - name: Check the release source and build all downloads
+        run: |
+          test "$(git -C suite rev-parse HEAD)" = "$REV"
+          test "$(git -C suite rev-parse HEAD^)" = "$BASE"
+          test "$(git -C suite rev-parse HEAD:playbox-fulfillment.user.js)" = a216c9460f35fd5050e58f7a0c4151f5dff31428
+          cmp suite/playbox-fulfillment.user.js suite/test/playbox-fulfillment.user.js
+          node --check suite/playbox-fulfillment.user.js
+          git -C suite diff --exit-code "$BASE" "$REV" -- . ':!README.md' ':!playbox-fulfillment.user.js' ':!test/playbox-fulfillment.user.js'
+          python3 suite/tools/package-suite.py assets
+      - name: Upload the draft, promote the release source and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main_revision() { git -C suite ls-remote --exit-code origin refs/heads/main | cut -f1; }
+          main=$(main_revision)
+          test "$main" = "$BASE" || test "$main" = "$REV"
+          if existing=$(gh release view "$TAG" --json isDraft,targetCommitish 2>/dev/null); then
+            test "$(jq -r .targetCommitish <<< "$existing")" = "$REV"
+            if test "$(jq -r .isDraft <<< "$existing")" = false; then
+              test "$main" = "$REV"
+              test "$(gh release view "$TAG" --json assets --jq '.assets | length')" -eq 20
+              exit 0
+            fi
+          else
+            existing_tag=$(git -C suite ls-remote origin "refs/tags/$TAG")
+            test -z "$existing_tag" || test "$(cut -f1 <<< "$existing_tag")" = "$REV"
+            gh release create "$TAG" --draft --target "$REV" --title 'Playbox Odoo · 配货通用版 1.2.18.20' --notes-file publication/release-inputs/notes.md
+          fi
+          python3 publication/release-inputs/upload.py assets "$TAG"
+          test "$(gh release view "$TAG" --json assets --jq '.assets | length')" -eq 20
+          release_id=$(gh release view "$TAG" --json databaseId --jq .databaseId)
+          gh api "repos/$GH_REPO/releases/$release_id/assets?per_page=100" > uploaded.json
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, json
+          expected = {p.name:"sha256:" + hashlib.sha256(p.read_bytes()).hexdigest() for p in Path("assets").iterdir()}
+          actual = {a["name"]:a["digest"] for a in json.loads(Path("uploaded.json").read_text())}
+          assert actual == expected, "Uploaded assets differ from the release build"
+          PY
+          main=$(main_revision)
+          if test "$main" = "$BASE"; then
+            git -C suite push origin "$REV:refs/heads/main"
+          else
+            test "$main" = "$REV"
+          fi
+          test "$(main_revision)" = "$REV"
+          gh release edit "$TAG" --draft=false --latest

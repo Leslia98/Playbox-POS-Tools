@@ -7,7 +7,7 @@
 // @name:es-MX    Surtido · Escanear pedidos
 // @name:en       Fulfillment · Scan orders
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.2.18.22
+// @version      1.2.18.23
 // @description  按客户订单扫码配货、核对和补开配货单。
 // @author       Playbox
 // @run-at       document-start
@@ -55,8 +55,8 @@ else startWhenOdooReady();
 function startFulfillment() {
 const PBFUL_ENTRY_MARKER = /^\/pos\/ui(?:\/|$)/.test(location.pathname) ? "data-pb-suite-fulfillment-pos" : "data-pb-suite-fulfillment-workspace";
 if (document.documentElement?.hasAttribute(PBFUL_ENTRY_MARKER)) return;
-document.documentElement?.setAttribute(PBFUL_ENTRY_MARKER,"1.2.18.22");
-document.documentElement?.setAttribute("data-pbful-installation","unified:1.2.18.22");
+document.documentElement?.setAttribute(PBFUL_ENTRY_MARKER,"1.2.18.23");
+document.documentElement?.setAttribute("data-pbful-installation","unified:1.2.18.23");
 
 
 
@@ -508,13 +508,17 @@ if(document.body)pbEnsureLanguageEntry();else document.addEventListener("DOMCont
         return value;
     }
 
-    function applyOperation(tech, moves, op, session, clock) {
+    function applyOperation(tech, moves, op, session, clock, replayCheck) {
         if (!verifyLock(tech, session)) {
             const error = new Error("LOCK_LOST");
             error.code = "LOCK_LOST";
             throw error;
         }
-        const baseline = assertBaseline(tech, moves);
+        // A synchronous server replay can have hundreds of scans on the same
+        // immutable baseline. Revalidate whenever a rebase replaces either side.
+        const baseline = replayCheck && replayCheck.base === tech.baseline && replayCheck.moves === moves
+            ? replayCheck.result : assertBaseline(tech, moves);
+        if (replayCheck) Object.assign(replayCheck, {base:tech.baseline, moves, result:baseline});
         if (!baseline.ok) {
             const error = new Error("DEMAND_CHANGED");
             error.code = "DEMAND_CHANGED";
@@ -523,7 +527,9 @@ if(document.body)pbEnsureLanguageEntry();else document.addEventListener("DOMCont
         }
         if (tech.appliedOps?.includes(op.id)) return clone(tech);
         const wasComplete = canFinalize(tech, moves);
-        const next = clone(tech);
+        // These are the only two nested collections mutated below. The large
+        // baseline and event snapshot stay read-only across quantity changes.
+        const next = { ...tech, counts: { ...tech.counts }, audit: [...(tech.audit || [])] };
         const move = (moves || []).find((item) => String(item.id) === String(op.moveId));
         if (!move) {
             const error = new Error("WRONG_PRODUCT");
@@ -566,7 +572,9 @@ if(document.body)pbEnsureLanguageEntry();else document.addEventListener("DOMCont
             throw error;
         }
         next.counts[id] = value;
-        next.status = next.exception?.active || extraTotal(next) > 0 || progress(next, moves).excess > 0 ? STATUS.EXCEPTION : STATUS.PICKING;
+        const totals = progress(next, moves);
+        const hasException = next.exception?.active || extraTotal(next) > 0 || totals.excess > 0;
+        next.status = hasException ? STATUS.EXCEPTION : STATUS.PICKING;
         next.rev += 1;
         next.updatedAt = nowIso(clock);
         next.appliedOps = [...(next.appliedOps || []), op.id].slice(-200);
@@ -577,7 +585,7 @@ if(document.body)pbEnsureLanguageEntry();else document.addEventListener("DOMCont
             next.audit.push({ id: makeId("audit"), event: op.type === "inc" ? "box_quantity_added" : "box_quantity_removed", moveId: move.id, from: current, to: value, amount: operationStep(op), code: normalizeCode(op.code), at: nowIso(clock), deviceId: session.deviceId, picker: next.picker });
             next.audit = next.audit.slice(-80);
         }
-        const isComplete = canFinalize(next, moves);
+        const isComplete = totals.complete && !hasException;
         if (isComplete) {
             next.status = STATUS.READY;
             next.readyAt ||= nowIso(clock);
@@ -914,6 +922,7 @@ if(document.body)pbEnsureLanguageEntry();else document.addEventListener("DOMCont
         }).sort((left, right) => left.serverId - right.serverId || left.name.localeCompare(right.name));
         const baseEventId = Math.max(0, Number(meta.baseEventId || 0));
         const events = allEvents.filter((event) => event.serverId > baseEventId);
+        const replayCheck = {};
         for (const event of events) {
             const atMs = Date.parse(event.at);
             const clock = () => Number.isFinite(atMs) ? atMs : 0;
@@ -939,7 +948,13 @@ if(document.body)pbEnsureLanguageEntry();else document.addEventListener("DOMCont
                     next.audit=[...(next.audit||[]),{id:op.id,event:'packing_confirmed',at:nowIso(clock),picker:event.picker}].slice(-80);
                     continue;
                 }
-                if(next.salesReview && op.salesBaseline && op.salesBaseline!==quantityBaseline(moves))throw Object.assign(new Error('Order changed'),{code:'ORDER_CHANGED'});
+                if (next.salesReview && op.salesBaseline) {
+                    if (replayCheck.salesMoves !== moves) {
+                        replayCheck.salesMoves = moves;
+                        replayCheck.salesBaseline = quantityBaseline(moves);
+                    }
+                    if (op.salesBaseline !== replayCheck.salesBaseline) throw Object.assign(new Error('Order changed'),{code:'ORDER_CHANGED'});
+                }
                 if (op.scope === "safety") {
                     next = applySafetyControl(next, moves, op, event);
                     continue;
@@ -970,7 +985,7 @@ if(document.body)pbEnsureLanguageEntry();else document.addEventListener("DOMCont
                 } else if (op.scope === "extra") next = applyExtraOperation(next, moves, op, session, clock);
                 else if (op.scope === "unknown") next = recordUnknownScan(next, moves, op, session, clock);
                 else if (op.scope === "unknown_delete") next = deleteUnknownScan(next, moves, op, session, clock);
-                else next = applyOperation(next, moves, op, session, clock);
+                else next = applyOperation(next, moves, op, session, clock, replayCheck);
                 if (!op.scope || ["order", "extra"].includes(op.scope)) next.quantityRevision = op.id;
             } catch (error) {
                 rejected.push({ id: event.name, code: error?.code || error?.message || "EVENT_REJECTED" });
@@ -1289,7 +1304,7 @@ if(document.body)pbEnsureLanguageEntry();else document.addEventListener("DOMCont
 
 (function () {
 const PBFUL_MODE = /^\/pos\/ui(?:\/|$)/.test(location.pathname) ? "desktop" : "workspace";
-const PBFUL_VERSION = "1.2.18.22";
+const PBFUL_VERSION = "1.2.18.23";
 
 (function () {
     "use strict";
@@ -3654,6 +3669,9 @@ function pbCanUsePosPrepickForRepaidSale({snapshot, saleLines, priorLines, prior
         if(!prior||!state.session)return toast(t('bulkStartFirst'),'warn');
         await state.mutationQueue;
         await withDeviceMutationLock(prior.picking.id,async()=>{
+            assertOfflineQueueHealthy();
+            if (state.queuedMutations || offlineQueue().some(op => Number(op.pickingId) === Number(prior.picking.id)))
+                throw bridgeError('本单还有未确认的扫码，请同步后再确认配齐。','Sincronice los escaneos pendientes antes de confirmar.');
             const fresh=await loadDetail(prior.row);
             if(state.detail?.picking.id!==prior.picking.id)throw bridgeError('页面已切换，请重试。','Cambió la página; inténtelo de nuevo.');
             assertWritableDetail(fresh);
@@ -4816,6 +4834,19 @@ function pbCanUsePosPrepickForRepaidSale({snapshot, saleLines, priorLines, prior
         if (["done", "cancel"].includes(state.detail.picking.state)) return;
         const context = { pickingId: Number(state.detail.picking.id), token: state.session?.token || null };
         try {
+            // A poll must not overwrite locally counted quantities after a
+            // network interruption. Only retry this active order, with backoff.
+            const flow = uploadsForOrder(context.pickingId);
+            if (flow.queuedMutations || flow.sharedPulling) return;
+            if (offlineQueue().some(item => Number(item.pickingId) === context.pickingId)) {
+                if (context.token && flow.offlineBlockedOrders.has(context.pickingId) && !flow.saveError &&
+                    !state.scanAlert && !state.pickerEditing && Date.now() >= (flow.nextRetry || 0)) {
+                    flow.retryDelay = Math.min(30000, (flow.retryDelay || 1000) * 2);
+                    flow.nextRetry = Date.now() + flow.retryDelay;
+                    await flushOffline({background:true});
+                }
+                return;
+            }
             await syncSharedState({ writeAggregate: true, background:true });
             if (Number(state.detail?.picking.id) === context.pickingId && !state.scanProcessing && !state.scanQueue.length)
                 Promise.resolve(refreshVisibleDetailStock()).catch(error => console.warn("配货库存刷新", error));
@@ -5279,6 +5310,7 @@ function pbCanUsePosPrepickForRepaidSale({snapshot, saleLines, priorLines, prior
     function undoStore() { return loadJson('pbful_bulk_undo_v1', {}); }
     function saveUndoRecord(id, record) {
         const store = undoStore();
+        if (!record && !Object.prototype.hasOwnProperty.call(store, String(id))) return;
         if (record) store[String(id)] = record; else delete store[String(id)];
         const entries = Object.entries(store).sort((a, b) => Number(b[1]?.at || 0) - Number(a[1]?.at || 0)).slice(0, 100);
         try { saveJson('pbful_bulk_undo_v1', Object.fromEntries(entries)); }
@@ -5554,12 +5586,17 @@ function inspectOfflineQueue(storage, baseKey) {
 }
 
     function offlineQueue() {
+        // Guards, local commit and badges for a scan run synchronously. Share
+        // one inspection within this stack only. Re-read after every await.
+        if (offlineQueue.snapshot) return offlineQueue.snapshot;
         const result = inspectOfflineQueue(localStorage, LS.offline);
         const legacy = inspectLegacyReviewPending(localStorage);
         result.operations.push(...legacy.operations);
         result.errors.push(...legacy.errors);
         result.operations.sort((a,b)=>Number(a.queuedAt||0)-Number(b.queuedAt||0)||String(a.queuedOrigin||'').localeCompare(String(b.queuedOrigin||''))||Number(a.queuedOrder||0)-Number(b.queuedOrder||0));
         offlineQueue.errors = result.errors;
+        offlineQueue.snapshot = result.operations;
+        queueMicrotask(() => { offlineQueue.snapshot = null; });
         if (result.errors.length && !offlineQueue.warned) {
             offlineQueue.warned = true;
             console.error('[Playbox] Pending data preserved; writes blocked:', result.errors);
@@ -5588,18 +5625,26 @@ function inspectOfflineQueue(storage, baseKey) {
         const record = {...op, queuedAt:Date.now(), queuedOrigin:state.outboxOrigin, queuedOrder:++state.outboxSequence};
         const key = LS.offline + '_op:' + op.id;
         saveJson(key, record);
+        const snapshot = offlineQueue.snapshot;
+        offlineQueue.snapshot = null;
         if (localStorage.getItem(key) !== JSON.stringify(record)) throw new Error('Local pending write verification failed');
+        if (snapshot && !snapshot.some(item => item.id === op.id) &&
+            (!snapshot.length || Number(snapshot[snapshot.length - 1].queuedAt || 0) < record.queuedAt)) {
+            offlineQueue.snapshot = [...snapshot, record];
+        }
     }
 
     function removeOfflineOperation(id) {
         assertOfflineQueueHealthy();
         localStorage.removeItem(LS.offline + '_op:' + id);
+        if (offlineQueue.snapshot) offlineQueue.snapshot = offlineQueue.snapshot.filter(item => item.id !== id);
         const legacy = loadJson(LS.offline, []);
         if (legacy.some(op => op.id === id)) saveJson(LS.offline, legacy.filter(op => op.id !== id));
     }
 
     function saveOffline(list) {
         assertOfflineQueueHealthy();
+        offlineQueue.snapshot = null;
         // Compatibility boundary for legacy import/isolated QA. Live saves
         // use the two per-operation helpers above.
         const keys = [];
@@ -5653,12 +5698,12 @@ function inspectOfflineQueue(storage, baseKey) {
             if (state.bulkAction && op.bulkId !== state.bulkAction.id) return Promise.resolve({ ok: false, error: Object.assign(new Error(t("bulkBusy")), { code: "BULK_BUSY" }) });
             if (isReadOnlyDetail()) return Promise.resolve({ ok: false, error: Object.assign(new Error(t("readOnly")), { code: "TERMINAL" }) });
             op = { ...op, pickingId: op.pickingId || task.detail?.picking?.id, durableRequired:true };
+            if (task.detail?.request && quantityOperation(op)) op.requestVersion = Number(task.detail.request.x_pb_version);
             const guardError=guardQuantityOperation(op);
             if(guardError)return rejectedQuantityOperation(op,guardError);
             const token = task.session?.token;
             const active = () => uploadContextActive(op.pickingId, token);
             const flow = uploadsForOrder(op.pickingId);
-            if (task.detail?.request && quantityOperation(op)) op = { ...op, requestVersion: Number(task.detail.request.x_pb_version) };
             const quantity = quantityOperation(op);
             const epoch = flow.quantitySaveEpoch;
             try {
@@ -5671,10 +5716,19 @@ function inspectOfflineQueue(storage, baseKey) {
             if (!op.bulkId && (!op.scope || ['order', 'extra'].includes(op.scope)) && ['inc', 'dec', 'set'].includes(op.type)) {
                 flow.pendingQuantityOps.set(op.id, { op, session: task.session ? { ...task.session } : null });
                 rememberProductFocus(productFocusForOperation(op, task.detail));
-                scheduleQuantityRender();
+                scheduleQuantityRender(op);
             }
             updateSyncIndicator();
             flow.mutationQueue = flow.mutationQueue.then(async () => {
+                // The first scan in a run has already verified and retired the
+                // entire run. Resolve each original scanner promise in order.
+                const receipt = flow.pendingQuantityOps.get(op.id)?.receipt;
+                if (receipt) {
+                    flow.pendingQuantityOps.delete(op.id);
+                    flow.queuedMutations = Math.max(0, flow.queuedMutations - 1);
+                    if (!flow.queuedMutations && active()) updateSyncIndicator();
+                    return receipt;
+                }
                 flow.mutationSyncing = true;
                 flow.saveError = "";
                 updateSyncIndicator();
@@ -5694,8 +5748,18 @@ function inspectOfflineQueue(storage, baseKey) {
                     }
                     if (!navigator.onLine || flow.offlineBlockedOrders.has(pickingId)) throw new Error('offline: preceding operation is pending');
                     const result = await applyOnline(op, token);
+                    if (result.scanReceipts) {
+                        for (const [id, outcome] of result.scanReceipts) {
+                            const entry = flow.pendingQuantityOps.get(id);
+                            if (entry) entry.receipt = outcome;
+                            if (outcome.offline) flow.offlineBlockedOrders.add(pickingId);
+                            else removeOfflineOperation(id);
+                        }
+                        return result.scanReceipts.get(op.id);
+                    }
                     removeOfflineOperation(op.id);
                     if (!active() || !result.contextActive) return { ok: true, result };
+                    if (op.scannerInput) return { ok:true, result };
                     const completed = task.detail && Core.canFinalize(task.detail.tech, task.detail.moves);
                     const move = task.detail?.moves.find(item => Number(item.id) === Number(op.moveId));
                     const lineExcess = move ? Math.max(0, Number(task.detail.tech.counts?.[String(move.id)] || 0) - Core.demandOf(move)) : 0;
@@ -5722,8 +5786,10 @@ function inspectOfflineQueue(storage, baseKey) {
                         flow.offlineBlockedOrders.add(Number(op.pickingId));
                         if (!active()) return { ok:true, offline:true, pendingId:op.id };
                         const pending = offlineQueue();
-                        if (Number(task.detail?.picking?.id) === Number(op.pickingId)) optimisticOperation(op); flow.saveError = "";
-                        toast(state.lang === "es" ? `Servidor pendiente de confirmar: ${pending.length} registros guardados en este dispositivo` : `服务器尚未确认：本机保留 ${pending.length} 条记录，恢复后核对同步`, "warn", 6000);
+                        if (Number(task.detail?.picking?.id) === Number(op.pickingId) && !sharedOperationRecord(task.detail, op.id)) optimisticOperation(op);
+                        flow.saveError = "";
+                        if (!op.scannerInput || pending.find(x => Number(x.pickingId) === Number(op.pickingId))?.id === op.id)
+                            toast(state.lang === "es" ? 'Guardado en este dispositivo. Espere la confirmación antes de cambiar de equipo.' : '已保存在本机，请等服务器确认后再换设备。', "warn", 6000);
                         return { ok: true, offline: true, pendingId: op.id };
                     } else {
                         if (quantity) flow.quantitySaveEpoch += 1;
@@ -5738,7 +5804,8 @@ function inspectOfflineQueue(storage, baseKey) {
                     flow.queuedMutations = Math.max(0, flow.queuedMutations - 1);
                     flow.mutationSyncing = false;
                     if (active()) {
-                        if (!op.scope || op.scope === 'order') renderQuantityFeedback();
+                        if (op.scannerInput) scheduleQuantityRender();
+                        else if (!op.scope || op.scope === 'order') renderQuantityFeedback();
                         else if (!op.bulkId || state.bulkAction?.id !== op.bulkId) render();
                         focusScan();
                     } else updateSyncIndicator();
@@ -5803,22 +5870,33 @@ function inspectOfflineQueue(storage, baseKey) {
             }
             flow.offlineFlushing = true;
             flow.saveError = "";
-            render();
+            const background = options.background && relevant.every(op => op.scannerInput);
+            if (background) updateSyncIndicator(); else render();
             let synced = 0;
             try {
-                for (const op of relevant) {
+                for (let index = 0; index < relevant.length; index++) {
+                    const op = relevant[index];
                     if (!uploadContextActive(pickingId, token)) break;
                     if (!offlineQueue().some(item => item.id === op.id)) continue;
                     try {
-                        await applyOnline(op, token);
+                        const result = await applyOnline(op, token, relevant.slice(index, index + 24));
                         // New offline operations may have arrived while this upload was awaiting the server.
-                        removeOfflineOperation(op.id);
+                        const receipts = result?.scanReceipts || new Map([[op.id,{ok:true}]]);
+                        let needsRetry = false;
+                        for (const [id, outcome] of receipts) {
+                            if (outcome.offline) { needsRetry = true; continue; }
+                            removeOfflineOperation(id);
+                            if (outcome.ok) synced++;
+                            else this.dependencies.rejectedQuantityOperation(outcome.op, outcome.error);
+                        }
                         pending = offlineQueue();
-                        synced += 1;
+                        index += receipts.size - 1;
                         const feedback = state.scanFeedback;
-                        if (feedback?.pendingId === op.id && scanContextActive(feedback)) {
+                        const receipt = receipts.get(feedback?.pendingId);
+                        if (receipt?.ok && !receipt.offline && scanContextActive(feedback)) {
                             setScanFeedback(pbUiText("服务器已保存","Guardado en servidor"), "ok", feedback);
                         }
+                        if (needsRetry) { flow.offlineBlockedOrders.add(targetPickingId); break; }
                     } catch (error) {
                         if (error.code === 'UPLOAD_DEFERRED' || !uploadContextActive(pickingId, token)) break;
                         if (error.code==="EVENT_REJECTED" && error.eventError?.id===op.id &&
@@ -5837,18 +5915,26 @@ function inspectOfflineQueue(storage, baseKey) {
                                 continue;
                             }
                         }
+                        if (isNetworkError(error) || error.requiresVerification) flow.offlineBlockedOrders.add(targetPickingId);
                         if (!isNetworkError(error)) flow.saveError = error.message || String(error);
+                        if (background && isNetworkError(error)) break;
                         handleMutationError(error);
                         break;
                     }
                 }
             } finally {
                 flow.offlineFlushing = false;
-                if (uploadContextActive(pickingId, token)) { render(); focusScan(); }
+                if (uploadContextActive(pickingId, token)) {
+                    if (background) this.dependencies.scheduleQuantityRender();
+                    else { render(); focusScan(); }
+                }
                 else updateSyncIndicator();
             }
             const currentRemaining = offlineQueue().filter((item) => Number(item.pickingId) === targetPickingId).length;
-            if (!currentRemaining) flow.offlineBlockedOrders?.delete(targetPickingId);
+            if (!currentRemaining) {
+                flow.offlineBlockedOrders?.delete(targetPickingId);
+                flow.nextRetry = flow.retryDelay = 0;
+            }
             else if (synced>0 && relevant.every(item => !offlineQueue().some(p => p.id===item.id))) {
                 // New scans may arrive while the prior snapshot is being acknowledged.
                 // Drain just this order after its queued local saves have settled.
@@ -5919,7 +6005,11 @@ function inspectOfflineQueue(storage, baseKey) {
     function optimisticOperation(op) {
         const focus = productFocusForOperation(op, state.detail);
         try {
-            state.detail.tech = applyOperationToTech(state.detail.tech, state.detail.moves, op, state.session);
+            // Durable counts remain a display overlay until the server confirms
+            // them. Otherwise a reconnecting read can briefly drop the quantities
+            // and let the next scan pass an obsolete over-scan check.
+            if (!isLocalOrderQuantity(op))
+                state.detail.tech = applyOperationToTech(state.detail.tech, state.detail.moves, op, state.session);
             if (!state.pendingQuantityOps.has(op.id) || state.productFocus?.token === op.id) rememberProductFocus(focus);
             if (op.scope === "extra" && op.productSnapshot && !state.detail.products.some((item) => Number(item.id) === Number(op.productId))) state.detail.products.push(op.productSnapshot);
             state.lastMoveId = op.scope !== "extra" && op.type === "inc" ? op.moveId : null;
@@ -5927,11 +6017,103 @@ function inspectOfflineQueue(storage, baseKey) {
         } catch (_error) { /* online retry will report the authoritative error */ }
     }
 
-    async function applyOnline(op, token = state.session?.token) {
-        return withDeviceMutationLock(op.pickingId, () => applyOnlineUnlocked(op, token));
+    async function applyOnline(op, token = state.session?.token, replay = null) {
+        return withDeviceMutationLock(op.pickingId, () => applyOnlineUnlocked(op, token, replay));
     }
 
-    async function applyOnlineUnlocked(op, token) {
+    // Use a single Odoo create_multi for consecutive strict scans only. Each
+    // barcode keeps its immutable event, including box size and original ID.
+    // Never cross a manual change, an error record or another tab's operation.
+    function collectScanRun(first, detail, session, preview, replay) {
+        const run = [first];
+        const allowed = op => op?.scannerInput === true && op.guardStrict === true &&
+            op.allowOverScan === false && op.type === 'inc' && (!op.scope || op.scope === 'order') &&
+            !op.bulkId && !op.bulkBaseline && !op.legacyPostpaid && op.durableRequired === true;
+        if (state.singleScanWrites || !allowed(first)) return run;
+        const durable = offlineQueue().filter(item => Number(item.pickingId) === Number(first.pickingId));
+        if (durable[0]?.id !== first.id) return run;
+        const live = state.pendingQuantityOps;
+        if (!replay && live.get(first.id)?.session?.token !== session.token) return run;
+        const limit = Math.min(durable.length, 24, 9999 - (detail.sharedEvents?.length || 0));
+        for (let i = 1; i < limit; i++) {
+            const item = durable[i], entry = live.get(item.id);
+            const op = replay ? replay[i] : entry?.op;
+            if (!allowed(op) || op.id !== item.id || Number(op.pickingId) !== Number(first.pickingId) ||
+                item.queuedOrigin !== durable[0].queuedOrigin || Number(item.queuedOrder) <= Number(durable[i-1].queuedOrder) ||
+                (!replay && (entry.session?.token !== session.token || entry.session?.picker !== session.picker)) ||
+                op.requestVersion !== first.requestVersion || op.salesBaseline !== first.salesBaseline ||
+                sharedOperationRecord(detail, op.id)) break;
+            try {
+                assertNotValidating(detail, op);
+                preview = applyOperationToTech(preview, detail.moves, op, session);
+            } catch (_) { break; } // Its own queue turn reports the specific guard failure.
+            run.push(op);
+        }
+        return run;
+    }
+
+    function readScanReceipts(run, detail) {
+        const rejected = new Map((detail.tech.eventSync?.rejectedEvents || []).map(item => [item.id,item]));
+        const receipts = new Map();
+        for (const op of run) {
+            const event = sharedOperationRecord(detail, op.id);
+            if (!event || !['done','applied','ok'].includes(Core.normalizeSharedEvent(event).status)) {
+                receipts.set(op.id, {ok:true,offline:true,pendingId:op.id});
+                continue;
+            }
+            verifyExistingOperation(event, op);
+            const failure = rejected.get(op.id);
+            if (!failure) { receipts.set(op.id, {ok:true}); continue; }
+            // A confirmed rejection remains in the shared audit trail. Report
+            // this barcode independently; never retry it or discard its peers.
+            const productId = m2oId(detail.moves.find(move => Number(move.id) === Number(op.moveId))?.product_id);
+            const error = Object.assign(new Error(failure.code), {code:failure.code,eventError:failure,
+                product:detail.products.find(product => Number(product.id) === productId)});
+            receipts.set(op.id, {ok:false, error, op});
+        }
+        return receipts;
+    }
+
+    async function uploadScanRun(run, detail, session, active, replay) {
+        await assertTaskListed(detail.row);
+        if (!active()) throw deferredOrderUpload();
+        assertWritableDetail(detail);
+        const values = run.map(op => eventValuesForOperation(op, detail, session));
+        try {
+            await rpc(SHARED_EVENT_MODEL, 'create', [values]);
+        } catch (error) {
+            // An explicit Odoo exception rolls the transaction back. Retry with
+            // a fresh lookup and the original IDs on sites without multi-create.
+            if (error.odoo && active()) {
+                state.singleScanWrites = true;
+                return applyOnlineUnlocked(run[0], session.token, replay);
+            }
+            // A dropped response can mean the entire batch was committed.
+            // Read it back below. Never blindly send a second create.
+        }
+        try {
+            if (!active()) throw deferredOrderUpload();
+            const saved = await syncSharedState({writeAggregate:true, renderView:false, reconcile:false});
+            if (!active() || saved.stale || !saved.tech) throw deferredOrderUpload();
+            const scanReceipts = readScanReceipts(run, state.detail);
+            const last = run.slice().reverse().find(op => {
+                const outcome = scanReceipts.get(op.id);
+                return outcome.ok && !outcome.offline;
+            });
+            if (last) {
+                state.lastSavedAt = Date.now();
+                state.lastMoveId = last.moveId;
+                state.lastAction = {scope:'order',moveId:last.moveId,amount:Number(last.amount || 1)};
+            }
+            state.saveError = '';
+            return {detail:state.detail, verified:saved.tech, contextActive:true, scanReceipts};
+        } catch (error) {
+            error.requiresVerification = true;
+            throw error;
+        }
+    }
+
+    async function applyOnlineUnlocked(op, token, replay = null) {
         const active = () => uploadContextActive(op.pickingId, token);
         if (!active()) throw deferredOrderUpload();
         if (op.legacyPostpaid) return applyLegacyReviewPending(op);
@@ -5954,6 +6136,8 @@ function inspectOfflineQueue(storage, baseKey) {
         // The event log is authoritative even after the 200-entry appliedOps cache expires.
         const existingEvent = sharedOperationRecord(detail, op.id);
         if (existingEvent) {
+            if (op.scannerInput)
+                return {detail,verified:detail.tech,contextActive:true,duplicate:true,scanReceipts:readScanReceipts([op],detail)};
             verifyExistingOperation(existingEvent,op);
             const rejected = detail.tech.eventSync?.rejectedEvents?.find(item => item.id === op.id);
             if (rejected) throw Object.assign(new Error(`并发操作未应用：${rejected.code}`), {code:'EVENT_REJECTED', eventError:rejected});
@@ -5974,6 +6158,10 @@ function inspectOfflineQueue(storage, baseKey) {
         if (op.bulkBaseline && op.bulkBaseline !== bulkFingerprint(detail)) throw Object.assign(new Error(t("bulkChanged")), { code: "ORDER_CHANGED" });
         if(isSale(detail) && op.salesBaseline && op.salesBaseline!==Core.quantityBaseline(detail.moves))throw Object.assign(new Error(t("saleStale")),{code:"ORDER_CHANGED"});
         const previewTech = applyOperationToTech(detail.tech, detail.moves, op, context.session);
+        if (op.scannerInput && !detail.review) {
+            const run = collectScanRun(op, detail, context.session, previewTech, replay);
+            if (run.length > 1) return uploadScanRun(run, detail, context.session, active, replay);
+        }
         if (detail.review && beforeSave.reviewDetail === detail && !beforeSave.stale) {
             await appendCheckedReviewEvent(op, detail, context.session, detail);
         } else {
@@ -6569,8 +6757,7 @@ function inspectOfflineQueue(storage, baseKey) {
         };
         state.scanDebug.push(entry);
         if (state.scanDebug.length > SCAN_DEBUG_LIMIT) state.scanDebug.splice(0, state.scanDebug.length - SCAN_DEBUG_LIMIT);
-        const method = stage === "ERROR" ? "error" : "info";
-        console[method](`[PBFUL SCAN] ${entry.at} ${stage} ${entry.code}`, entry);
+        if (stage === "ERROR") console.error(`[PBFUL SCAN] ${entry.at} ${stage} ${entry.code}`, entry);
         return entry;
     }
 
@@ -6785,7 +6972,7 @@ function inspectOfflineQueue(storage, baseKey) {
         const move = state.detail.moves.find((item) => Number(item.id) === Number(moveId));
         if (!move) return toast(pbUiText("未找到该商品行，请重新打开订单","No se encontró la línea. Vuelve a abrir el pedido."), "error", 4000);
         const value = parseManualQuantity(rawValue);
-        const current = Number(state.detail.tech.counts?.[String(move.id)] || 0);
+        const current = Number(displayTech(state.detail).counts?.[String(move.id)] || 0);
         if (value === null) return quantityEntryError();
         if (value === current && !state.queuedMutations) { state.quantityDrafts.delete(`move:${moveId}`); render(); return true; }
         const expectedCount = state.quantityDrafts.has(`move:${moveId}`) ? state.quantityDraftBases.get(`move:${moveId}`) ?? current : current;
@@ -7120,9 +7307,10 @@ function inspectOfflineQueue(storage, baseKey) {
     function applyProductFocus() {
         const focus = state.productFocus;
         if (!focus || state.view !== 'detail' || focus.pickingId !== Number(state.detail?.picking.id)) return;
+        const cachedRow = state.quantityPaintSnapshot?.rows.get(focus.id);
         const element = focus.kind === 'extra'
             ? root.querySelector(`[data-extra-qty-for="${focus.id}"]`)?.closest('.pbful-wrong-line')
-            : root.querySelector(`[data-move-id="${focus.id}"]`);
+            : cachedRow?.isConnected ? cachedRow : root.querySelector(`[data-move-id="${focus.id}"]`);
         if (!element) return;
         const sameProduct = element.classList.contains('pbful-product-selected');
         if (state.productFocusApplied === focus.token && sameProduct) return;
@@ -7139,7 +7327,8 @@ function inspectOfflineQueue(storage, baseKey) {
             if (!element.isConnected || state.productFocus?.token !== focus.token || !state.open || state.view !== 'detail' || Number(state.detail?.picking.id) !== focus.pickingId) return;
             state.productFocusApplied = focus.token;
             // Scroll only our own panels. Never move the POS page or focus the product row.
-            for (let panel = element.parentElement; panel && panel !== root.querySelector('.pbful-modal'); panel = panel.parentElement) {
+            const modal = root.querySelector('.pbful-modal');
+            for (let panel = element.parentElement; panel && panel !== modal; panel = panel.parentElement) {
                 if (!panel.matches('.pbful-detail-layout,.pbful-shell,.pbful-message-drawer') || panel.scrollHeight <= panel.clientHeight + 1) continue;
                 const item = element.getBoundingClientRect(), box = panel.getBoundingClientRect();
                 const scale = panel.offsetHeight ? box.height / panel.offsetHeight : 1;
@@ -8537,11 +8726,15 @@ function inspectOfflineQueue(storage, baseKey) {
         return Core.pendingOperationCounts(offlineQueue(), state.detail?.picking?.id ?? null);
     }
 
-    function syncView() {
-        const pending = pendingCounts();
+    function syncView(pending = pendingCounts()) {
         if(state.detailRequest)return {mode:"syncing",label:t("openingOrder"),pending};
         const busy = state.bulkAction?.confirmed || state.syncing || state.mutationSyncing || state.queuedMutations > 0 || state.offlineFlushing || state.sharedPulling || state.confirmingRequestId;
         if (state.validationAction) return { mode: "syncing", label: t("validating"), pending };
+        if (state.view === 'detail' && pending.current && !state.saveError && !state.bulkAction &&
+            (state.queuedMutations || state.offlineFlushing) && navigator.onLine) {
+            const label = state.lang === 'es' ? 'Guardado local · Sincronizando' : '本机已存 · 后台同步';
+            return {mode:'syncing', label:label + ' ' + pending.current, pending};
+        }
         if (busy) {
             const suffix = pending.total ? ` · ${t("localPending")} ${pending.total}` : "";
             return { mode: "syncing", label: `${state.syncing ? t("syncing") : t("savingServer")}${suffix}`, pending };
@@ -8552,7 +8745,7 @@ function inspectOfflineQueue(storage, baseKey) {
         }
         if (pending.total) {
             const scope = state.view === "detail" && pending.current === 0
-                ? `${t("otherOrders")} ${pending.total}`
+                ? `${pbUiText('本单已同步 · 其他单待传','Pedido sincronizado · Otros pendientes')} ${pending.total}`
                 : state.view === "detail" && pending.other > 0
                     ? `${t("localPending")} ${pending.current}/${pending.total}`
                     : `${t("localPending")} ${pending.total}`;
@@ -8577,17 +8770,18 @@ function inspectOfflineQueue(storage, baseKey) {
         modal?.setAttribute('data-read-busy',String(reading));modal?.setAttribute('aria-busy',String(reading));
         const hint=root?.querySelector('.pbful-index-hint');
         if(hint){const text=hint.querySelector('[data-index-summary]');if(text)text.textContent=dashboardSummaryHint()+(state.dashboardRefreshing?` · ${t('syncing')}`:'');}
+        const counts = pendingCounts();
         const pendingBadge = root?.getElementById("pbful-quantity-pending");
         if (pendingBadge) {
-            const pending = pendingCounts().current;
+            const pending = counts.current;
             pendingBadge.hidden = pending === 0;
             pendingBadge.textContent = state.lang === 'es' ? 'Pendiente de confirmar en servidor: ' + pending + ' operaciones' : '待服务器确认：' + pending + ' 项操作';
         }
         const review = root?.getElementById('pbful-review-offline');
-        if (review) { review.hidden = !state.detail || !pendingCounts().current; review.disabled = !navigator.onLine || Boolean(state.bulkAction || state.validationAction); }
+        if (review) { review.hidden = !state.detail || !counts.current; review.disabled = !navigator.onLine || Boolean(state.bulkAction || state.validationAction); }
         const el = root?.getElementById("pbful-sync");
         if (!el) return;
-        const view = syncView();
+        const view = syncView(counts);
         el.className = `pbful-sync ${view.mode}`;
         el.title = view.label;
         const label = el.querySelector("span");
@@ -8785,6 +8979,44 @@ function inspectOfflineQueue(storage, baseKey) {
         return Boolean(detail.tech?.startedAt || detail.tech?.audit?.length || detail.sharedEventCount || detail.sharedEvents?.length);
     }
 
+    function isLocalOrderQuantity(op) {
+        return !op.bulkId && (!op.scope || op.scope === 'order') && ['inc','dec','set'].includes(op.type);
+    }
+
+    function localQuantityEntries(detail) {
+        const live = state.pendingQuantityOps, id = Number(detail.picking.id);
+        const flow = uploadsForOrder(id);
+        if (!state.session || (!flow.offlineFlushing && !flow.offlineBlockedOrders.has(id))) {
+            flow.reconnecting = null;
+            return live;
+        }
+        // A reconnect can span multiple round trips. Keep the durable prefix
+        // visible in original order alongside scans arriving during the retry.
+        const entries = new Map();
+        const baseline = isSale(detail) ? Core.quantityBaseline(detail.moves) : null;
+        for (const op of offlineQueue()) {
+            if (Number(op.pickingId) !== id || !isLocalOrderQuantity(op)) continue;
+            if (op.salesBaseline && op.salesBaseline !== baseline) continue;
+            if (op.requestVersion != null && op.requestVersion !== Number(detail.request?.x_pb_version)) continue;
+            const cached = flow.reconnecting?.get(op.id);
+            entries.set(op.id, live.get(op.id) || (cached?.session?.token === state.session.token
+                ? cached : {op, session:state.session}));
+        }
+        return flow.reconnecting = entries;
+    }
+
+    function latestQuantityAction() {
+        if (!state.detail || !state.session) return null;
+        let latest = null;
+        for (const {op,session} of localQuantityEntries(state.detail).values()) {
+            if (session?.token === state.session.token && Number(op.pickingId) === Number(state.detail.picking.id))
+                latest = op;
+        }
+        if (!latest) return state.lastAction;
+        if (latest.type !== 'inc' || state.detail.tech.eventSync?.rejectedEvents?.some(e => e.id === latest.id)) return null;
+        return {scope:latest.scope || 'order', moveId:latest.moveId, productId:latest.productId, amount:Number(latest.amount || 1)};
+    }
+
     function displayTech(detail, excludedBulkPreviewId = null) {
         if (detail.picking?.state === "done" && !detail.review && (!detail.bridge?.paid || !hasPickingHistory(detail))) {
             // Native completion is authoritative, including a partial transfer whose original scan baseline changed. Display only.
@@ -8792,27 +9024,34 @@ function inspectOfflineQueue(storage, baseKey) {
         }
         let tech = detail.tech;
         if (isReadOnlyDetail(detail) || saleChanged(detail) || detail.request?.x_pb_change_pending || detail.request?.x_pb_state === "cancelled") return tech;
-        const rejected = new Set((tech.eventSync?.rejectedEvents || []).map(item => item.id));
-        const entries = [...state.pendingQuantityOps.values()].filter(({op, session}) =>
-            Number(op.pickingId) === Number(detail.picking.id) && session?.token === state.session?.token && !rejected.has(op.id) && !sharedOperationRecord(detail, op.id));
-        const ids = entries.map(({op}) => op.id);
-        // A long server backlog must not replay every pending quantity for
-        // every new barcode and repaint. Extend only an unchanged prefix.
-        const fingerprint = JSON.stringify([tech.rev, tech.counts, tech.extraCounts, tech.baseline,
-            tech.validation, tech.quantityRevision, tech.eventSync?.lastEventId, [...rejected]]);
-        const cached = state.quantityPreviewCache;
-        const extend = cached && cached.base === tech && cached.fingerprint === fingerprint &&
-            cached.pickingId === Number(detail.picking.id) && cached.token === state.session?.token &&
-            cached.ids.length <= ids.length && cached.ids.every((id, i) => id === ids[i]);
-        const base = tech;
-        const offset = extend ? cached.ids.length : 0;
-        if (extend) tech = cached.tech;
-        for (const {op, session} of entries.slice(offset)) {
-            try { tech = applyOperationToTech(tech, detail.moves, op, session); }
-            catch (_error) { /* The serialized save rejects and removes this preview. */ }
-        }
-        state.quantityPreviewCache = {base, fingerprint, pickingId:Number(detail.picking.id),
-            token:state.session?.token, ids, tech};
+        const pending = localQuantityEntries(detail);
+        if (pending.size) {
+            const base = tech, pickingId = Number(detail.picking.id), token = state.session?.token;
+            const rejected = new Set((tech.eventSync?.rejectedEvents || []).map(item => item.id));
+            const cached = state.quantityPreviewCache;
+            let extend = cached && cached.base === base && cached.moves === detail.moves &&
+                cached.pickingId === pickingId && cached.token === token;
+            // Compare the ordered prefix in the same pass as filtering. A server
+            // acknowledgement or rejection can remove any operation in the queue.
+            const entries = [];
+            for (const entry of pending.values()) {
+                const {op, session} = entry;
+                if (Number(op.pickingId) !== pickingId || session?.token !== token || rejected.has(op.id) ||
+                    sharedOperationRecord(detail, op.id)) continue;
+                if (extend && entries.length < cached.entries.length && cached.entries[entries.length] !== entry) extend = false;
+                entries.push(entry);
+            }
+            const fingerprint = JSON.stringify([tech.rev, tech.counts, tech.extraCounts, tech.baseline,
+                tech.validation, tech.quantityRevision, tech.eventSync?.lastEventId, [...rejected]]);
+            extend = extend && cached.entries.length <= entries.length && cached.fingerprint === fingerprint;
+            if (extend) tech = cached.tech;
+            for (let i = extend ? cached.entries.length : 0; i < entries.length; i++) {
+                const {op, session} = entries[i];
+                try { tech = applyOperationToTech(tech, detail.moves, op, session); }
+                catch (_error) { /* The serialized save rejects and removes this preview. */ }
+            }
+            state.quantityPreviewCache = {base, moves:detail.moves, fingerprint, pickingId, token, entries, tech};
+        } else state.quantityPreviewCache = null;
         const bulk = state.bulkAction;
         if (bulk?.previewOp && bulk.previewOp.id !== excludedBulkPreviewId && Number(bulk.pickingId) === Number(detail.picking.id) && bulk.token === state.session?.token) {
             try { tech = applyOperationToTech(tech, detail.moves, bulk.previewOp, state.session); }
@@ -8824,7 +9063,7 @@ function inspectOfflineQueue(storage, baseKey) {
     function quantityPaintShape(d) {
         // Counts may change in place. A changed order, stock catalog or issue requires a full render.
         return JSON.stringify([
-            d.picking.id, d.picking.state, state.theme, state.lang, state.session,
+            d.picking.id, d.picking.state, state.theme, state.lang, state.session, state.scanOnly,
             state.pickerDraft, state.pickerEditing, d.responsible, state.saveError,
             d.tech.baseline, d.tech.salesReview, d.salesCancelAck,
             d.bridge?.paid, d.bridge?.record?.id, d.bridge?.record?.x_pb_state,
@@ -8844,20 +9083,29 @@ function inspectOfflineQueue(storage, baseKey) {
         if (!d || state.view !== 'detail' || (!root.getElementById('pbful-tablet-list') && !['reference', 'apple', 'touch', 'compact'].includes(state.theme))) return;
         const shell = root.querySelector('.pbful-shell[data-view="detail"]');
         if (!shell) return;
+        const tech = displayTech(d), ui = quantityUiState(d);
         state.quantityPaintSnapshot = {
             shell, moves: d.moves, products: d.products,
             moveCatalog: JSON.stringify(d.moves), productCatalog: JSON.stringify(d.products),
             shape: quantityPaintShape(d),
+            manualLocked: Boolean(ui.quantityLocked || state.scanOnly || state.scanAlert),
+            events: d.sharedEvents, eventCount: d.sharedEvents?.length,
+            audit: d.tech.audit, auditCount: d.tech.audit?.length,
+            progress: root.querySelector('.pbful-compact-progress'),
+            confirm: root.querySelector('[data-act="confirm-packed"]'),
+            validate: root.querySelector('[data-act="validate"]'),
+            undo: root.querySelector('[data-act="undo"]'),
+            bulkButtons: [...root.querySelectorAll('[data-act="bulk-clear"],[data-act="bulk-fill"]')],
             rows: new Map([...shell.querySelectorAll('.pbful-line[data-move-id]')].map(row => [Number(row.dataset.moveId), row]))
         };
-        const tech = displayTech(d), ui = quantityUiState(d);
         for (const [id, row] of state.quantityPaintSnapshot.rows) {
-            row._pbQuantityKey = JSON.stringify([Number(tech.counts?.[String(id)] || 0), state.quantityDrafts.get(`move:${id}`) ?? null, ui.quantityLocked]);
+            row._pbCount = Number(tech.counts?.[id] || 0);
+            row._pbDraft = state.quantityDrafts.get(`move:${id}`);
         }
     }
 
     function packingConfirmDisabled(d, ui = quantityUiState(d)) {
-        return Boolean(state.queuedMutations || state.bulkAction || state.validationAction || !state.session ||
+        return Boolean(state.queuedMutations || state.offlineFlushing || pendingCounts().current || state.bulkAction || state.validationAction || !state.session ||
             ui.salesPaused || ui.requestChanged || ui.requestCancelled || !Core.canFinalize(d.tech, d.moves) ||
             d.tech.unknownScans?.length || packingConfirmed(d));
     }
@@ -8871,32 +9119,41 @@ function inspectOfflineQueue(storage, baseKey) {
         const ui = quantityUiState(d);
         if (ui.readOnly || ui.salesPaused || ui.requestChanged || ui.requestCancelled || state.bulkAction || validationBusy(d)) return false;
         const tech = displayTech(d);
-        // Check the existing structure before changing any controls. Preserve inputs, images and sidebar nodes.
+        const manualLocked = Boolean(ui.quantityLocked || state.scanOnly || state.scanAlert);
+        const {progress, confirm, validate, undo, bulkButtons} = snapshot;
+        if ([progress, confirm, validate, undo, ...bulkButtons].some(control => control && !control.isConnected)) return false;
+        // Compare only in-memory values for unchanged rows. Validate all affected
+        // controls before writing, including when a lock toggles for every row.
+        const changes = [];
         for (const move of d.moves) {
             const row = snapshot.rows.get(Number(move.id));
-            if (!row?.isConnected || row.querySelector('.pbful-line-numbers')?.children.length !== 4 || !row.querySelector('[data-qty-for]')) return false;
-        }
-        for (const move of d.moves) {
-            const row = snapshot.rows.get(Number(move.id));
-            const count = Number(tech.counts?.[String(move.id)] || 0), demand = Core.demandOf(move);
+            if (!row?.isConnected) return false;
+            const count = Number(tech.counts?.[move.id] || 0);
             const draft = state.quantityDrafts.get(`move:${move.id}`);
-            const key = JSON.stringify([count, draft ?? null, ui.quantityLocked]);
-            if (row._pbQuantityKey === key) continue;
-            row._pbQuantityKey = key;
+            if (row._pbCount === count && row._pbDraft === draft && snapshot.manualLocked === manualLocked) continue;
+            const numbers = row.querySelector('.pbful-line-numbers');
+            const scanned = numbers?.children[1]?.querySelector('b');
+            const input = row.querySelector('[data-qty-for]');
+            const dec = row.querySelector('[data-dec]'), inc = row.querySelector('[data-inc]');
+            const title = row.querySelector('.pbful-line-name>div');
+            if (numbers?.children.length !== 4 || !scanned || !input || !dec || !inc || !title) return false;
+            changes.push({row, count, draft, demand:Core.demandOf(move), numbers, scanned, input, dec, inc, title});
+        }
+        snapshot.manualLocked = manualLocked;
+        for (const {row, count, draft, demand, numbers, scanned, input, dec, inc, title} of changes) {
+            row._pbCount = count;
+            row._pbDraft = draft;
             const complete = count === demand, excess = Math.max(0, count - demand);
             row.classList.toggle('complete', complete); row.classList.toggle('over', excess > 0);
-            const numbers = row.querySelector('.pbful-line-numbers');
-            numbers.children[1].querySelector('b').textContent = String(count);
+            scanned.textContent = String(count);
             const remaining = numbers.lastElementChild;
             remaining.classList.toggle('quantity-over', excess > 0);
             remaining.innerHTML = `${t(excess ? 'excess' : 'remaining')} <b>${excess || Math.max(0, demand - count)}</b>`;
-            const input = row.querySelector('[data-qty-for]');
             // A draft belongs to the operator until Enter/blur. Never replace the focused editor.
             if (draft === undefined && input.value !== String(count)) input.value = String(count);
-            input.disabled = ui.quantityLocked;
-            row.querySelector('[data-dec]').disabled = ui.quantityLocked || count <= 0;
-            row.querySelector('[data-inc]').disabled = ui.quantityLocked;
-            const title = row.querySelector('.pbful-line-name>div');
+            input.disabled = manualLocked;
+            dec.disabled = manualLocked || count <= 0;
+            inc.disabled = manualLocked;
             title.querySelector('.pbful-line-done')?.remove(); title.querySelector('.pbful-line-over')?.remove();
             const readyText = complete ? (state.lang === 'es' ? 'Completo' : '已配齐') : '';
             if (complete || excess) {
@@ -8907,21 +9164,25 @@ function inspectOfflineQueue(storage, baseKey) {
             updateProductStatus(row, readyText);
         }
         const p = Core.progress(tech, d.moves), wrong = Core.extraTotal(tech);
-        const progress = root.querySelector('.pbful-compact-progress');
         const progressKey = JSON.stringify([p, wrong]);
         if (progress && progress._pbQuantityKey !== progressKey) {
             progress._pbQuantityKey = progressKey;
             progress.innerHTML = `<span>${t('scanned')} <b>${p.scanned}</b> / ${p.demand}</span><span>${t('remaining')} <b>${p.remaining}</b></span>${p.excess ? `<span class="has-wrong">${t('excess')} <b>${p.excess}</b></span>` : ''}${wrong ? `<span class="has-wrong">${state.lang === 'es' ? 'Err.' : '错配'} <b>${wrong}</b></span>` : ''}<div class="bar"><i style="width:${p.demand ? Math.min(100, p.scanned / p.demand * 100) : 0}%"></i></div>`;
         }
-        const confirm = root.querySelector('[data-act="confirm-packed"]');
         if (confirm) confirm.disabled = packingConfirmDisabled(d, ui);
-        const validate = root.querySelector('[data-act="validate"]');
         if (validate) validate.disabled = Boolean(state.bulkAction || state.validationAction || (!ui.canValidate && !d.tech.validation));
-        const undo = root.querySelector('[data-act="undo"]');
-        if (undo) undo.disabled = !state.lastAction || ui.quantityLocked;
-        for (const button of root.querySelectorAll('[data-act="bulk-clear"],[data-act="bulk-fill"]')) button.disabled = Boolean(ui.quantityLocked || state.queuedMutations || state.mutationSyncing || state.offlineFlushing);
+        if (undo) undo.disabled = !latestQuantityAction() || manualLocked;
+        for (const button of bulkButtons) button.disabled = Boolean(manualLocked || state.queuedMutations || state.mutationSyncing || state.offlineFlushing);
         updateSyncIndicator(); updateScanQueueIndicator(); applyProductFocus();
-        updateScanGuardUi();
+        // Keep pending error recovery active without rebuilding the history or
+        // disabling every control again for each successful local scan.
+        if (!state.scanAlert) restorePendingScanAlert();
+        const historyChanged = snapshot.events !== d.sharedEvents || snapshot.eventCount !== d.sharedEvents?.length ||
+            snapshot.audit !== d.tech.audit || snapshot.auditCount !== d.tech.audit?.length;
+        if (state.scanAlert) updateScanGuardUi();
+        else if (historyChanged) renderScanErrorHistory(root);
+        snapshot.events = d.sharedEvents; snapshot.eventCount = d.sharedEvents?.length;
+        snapshot.audit = d.tech.audit; snapshot.auditCount = d.tech.audit?.length;
         return true;
     }
 
@@ -8929,7 +9190,23 @@ function inspectOfflineQueue(storage, baseKey) {
         if (!paintQuantityFeedback()) render();
     }
 
-    function scheduleQuantityRender() {
+    // The guard already computed the new value. Publish that single number
+    // immediately after the durable write. The next frame handles highlighting,
+    // progress, controls and any server reconciliation.
+    const localScanCounts = new WeakMap();
+    function scheduleQuantityRender(op) {
+        if (op?.scannerInput && localScanCounts.has(op) && state.open && state.view === 'detail') {
+            const snap = state.quantityPaintSnapshot;
+            const row = snap?.rows.get(Number(op.moveId));
+            if (snap?.moves === state.detail?.moves && row?.isConnected && Number(op.pickingId) === Number(state.detail.picking.id)) {
+                const count = String(localScanCounts.get(op));
+                const value = row.querySelector('.pbful-line-numbers')?.children[1]?.querySelector('b');
+                const input = row.querySelector('[data-qty-for]');
+                if (value) value.textContent = count;
+                if (input && !state.quantityDrafts.has('move:' + op.moveId) && root.activeElement !== input) input.value = count;
+                row._pbCount = undefined;
+            }
+        }
         if (state.quantityRenderFrame !== null) return;
         state.quantityRenderFrame = requestAnimationFrame(() => {
             state.quantityRenderFrame = null;
@@ -9137,7 +9414,7 @@ function inspectOfflineQueue(storage, baseKey) {
           ${readOnly && !d.request && (!isSale(d) || d.picking.state !== "cancel" || d.salesCancelAck) ? `<section class="pbful-completed-banner"><div><strong>${d.picking.state === "done" ? t("done") : t("cancelled")} · ${t("readOnly")}</strong><span>${d.picking.state === "done" ? t("completedHelp") : ""} ${d.picking.date_done ? esc(shortDate(d.picking.date_done)) : ""}</span><small>${d.stockNeedsRefresh ? (state.lang === "es" ? "Existencia pendiente de actualizar. Pulse Sincronizar ahora." : "库存尚未刷新，当前显示验收前值；可点“立即同步”重试。") : d.picking.state === "done" && !d.review && !d.bridge?.paid ? (state.lang === "es" ? "Cantidades de la entrega real; el historial de escaneo se conserva. Existencia actual." : "已完成数量按系统实际出库显示；原扫码记录保留。库存为当前值。") : hasPickingHistory(d) ? t("currentStockHint") : t("nativeCountsHint")}</small></div><button data-native="${d.picking.id}">${t("native")}</button></section>` : ""}
           ${requestCancelled ? cancellationBanner(d,"ack-cancelled") : requestChanged ? `<section class="pbful-critical-banner changed" role="status"><div><strong>${t("orderChanged")}</strong><span>${t("changedHelp")}</span><pre>${esc(d.request.x_pb_change_summary || "")}</pre>${noticeError(d,"confirm-change")}</div>${noticeButton(d,"confirm-change",t("confirmChange"),`data-request-version="${Number(d.request.x_pb_version)}"`)}</section>` : waitingPayment ? `<section class="pbful-waiting-banner" data-payment-status>${esc(requestPaymentLabel(d.request))}</section>` : ""}
           ${validationBusy(d) && !readOnly ? `<section class="pbful-waiting-banner" role="status">${validationBusyMessage()} ${!state.validationAction && !canValidateHere(d) ? `<button data-act="check-validation">${t("checkValidation")}</button>` : ""}</section>` : ""}
-          <main class="pbful-detail-layout"><section class="pbful-command"><div class="pbful-command-head"><div><small>${t("scanArea")}</small><strong>${t("scannerReady")}</strong><em>${t("codesLoaded")} ${d.odooCodeCount || 0} · ${t("boxCodesLoaded")} ${d.boxCodeCount || 0} · ${t("eventRecords")} ${d.sharedEventCount || 0} · ${shortTime(Math.max(d.codesLoadedAt || 0, d.boxCodesLoadedAt || 0))}</em></div><div class="pbful-command-status"><span id="pbful-scan-queue" class="pbful-scan-queue ${state.scanProcessing || state.scanQueue.length ? "active" : ""}">${t("scanQueue")} ${state.scanQueue.length + (state.scanProcessing ? 1 : 0)} · ${state.scanProcessing ? t("queueProcessing") : t("queueIdle")}</span><span class="pbful-session-state ${state.session ? "active" : ""}"><i></i>${state.session ? esc(state.session.picker || picker) : t("notClaimed")}</span></div></div><div class="pbful-scan"><div class="pbful-product-search"><slot name="pbful-product-input"></slot>${renderProductSearchResults(d)}</div><button class="pbful-primary" data-act="manual-scan" ${quantityLocked ? "disabled" : ""}>${t("add")}</button><button data-act="undo" ${!state.lastAction || quantityLocked ? "disabled" : ""}>${t("undo")}</button><video id="pbful-video" playsinline muted ${state.camera ? "" : "hidden"}></video></div></section>
+          <main class="pbful-detail-layout"><section class="pbful-command"><div class="pbful-command-head"><div><small>${t("scanArea")}</small><strong>${t("scannerReady")}</strong><em>${t("codesLoaded")} ${d.odooCodeCount || 0} · ${t("boxCodesLoaded")} ${d.boxCodeCount || 0} · ${t("eventRecords")} ${d.sharedEventCount || 0} · ${shortTime(Math.max(d.codesLoadedAt || 0, d.boxCodesLoadedAt || 0))}</em></div><div class="pbful-command-status"><span id="pbful-scan-queue" class="pbful-scan-queue ${state.scanProcessing || state.scanQueue.length ? "active" : ""}">${t("scanQueue")} ${state.scanQueue.length + (state.scanProcessing ? 1 : 0)} · ${state.scanProcessing ? t("queueProcessing") : t("queueIdle")}</span><span class="pbful-session-state ${state.session ? "active" : ""}"><i></i>${state.session ? esc(state.session.picker || picker) : t("notClaimed")}</span></div></div><div class="pbful-scan"><div class="pbful-product-search"><slot name="pbful-product-input"></slot>${renderProductSearchResults(d)}</div><button class="pbful-primary" data-act="manual-scan" ${quantityLocked ? "disabled" : ""}>${t("add")}</button><button data-act="undo" ${!latestQuantityAction() || quantityLocked ? "disabled" : ""}>${t("undo")}</button><video id="pbful-video" playsinline muted ${state.camera ? "" : "hidden"}></video></div></section>
           <section class="pbful-detail-summary">
             <div class="pbful-compact-progress"><span>${t("scanned")} <b>${p.scanned}</b> / ${p.demand}</span><span>${t("remaining")} <b>${p.remaining}</b></span>${p.excess ? `<span class="has-wrong">${t("excess")} <b>${p.excess}</b></span>` : ''}${wrongTotal ? `<span class="has-wrong">${state.lang==='es'?'Err.':'错配'} <b>${wrongTotal}</b></span>` : ''}<div class="bar"><i style="width:${p.demand ? Math.min(100, p.scanned / p.demand * 100) : 0}%"></i></div></div>
             <div class="pbful-compact-owner">${renderPickerControl(d,readOnly,sourceOwner)}</div>
@@ -9855,9 +10132,11 @@ function inspectOfflineQueue(storage, baseKey) {
                 else if (act === "refresh-codes") await refreshBarcodeData();
                 else if (act === "manual-scan") commitProductInput(productSearchInputElement());
                 else if (act === "camera") { if (state.camera) { stopCamera(); render(); } else await startCamera(); }
-                else if (act === "undo" && state.lastAction) {
-                    if (state.lastAction.scope === "extra") queueOperation({ id: Core.makeId("op"), scope: "extra", type: "dec", productId: state.lastAction.productId, amount: state.lastAction.amount || 1, code: "UNDO_EXTRA" });
-                    else queueOperation({ id: Core.makeId("op"), type: "dec", moveId: state.lastAction.moveId, amount: state.lastAction.amount || 1, code: "UNDO" });
+                else if (act === "undo") {
+                    const last = latestQuantityAction();
+                    if (!last) return;
+                    if (last.scope === "extra") queueOperation({ id: Core.makeId("op"), scope: "extra", type: "dec", productId: last.productId, amount: last.amount || 1, code: "UNDO_EXTRA" });
+                    else queueOperation({ id: Core.makeId("op"), type: "dec", moveId: last.moveId, amount: last.amount || 1, code: "UNDO" });
                 }
                 else if (act === "exception") await setOrderException(true);
                 else if (act === "resolve") await setOrderException(false);
@@ -10353,7 +10632,10 @@ function inspectOfflineQueue(storage, baseKey) {
         op.guardStrict = true;
         op.allowOverScan = false;
         // Validate against quantities before this operation; its own display preview is not saved state.
-        try { applyOperationToTech(displayTech(state.detail, op.id), state.detail.moves, op, state.session); }
+        try {
+            const preview = applyOperationToTech(displayTech(state.detail, op.id), state.detail.moves, op, state.session);
+            if (op.scannerInput) localScanCounts.set(op, preview.counts[String(op.moveId)]);
+        }
         catch (error) { return error; }
         return null;
     }

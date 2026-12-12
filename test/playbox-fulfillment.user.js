@@ -7,7 +7,7 @@
 // @name:es-MX    Surtido · Escanear pedidos (pruebas)
 // @name:en       Fulfillment · Scan orders (test)
 // @namespace    https://pb-11-23.odoo.com/playbox-suite/qa
-// @version      1.2.18.21
+// @version      1.2.18.22
 // @description  按客户订单扫码配货、核对和补开配货单。
 // @author       Playbox
 // @run-at       document-start
@@ -55,8 +55,8 @@ else startWhenOdooReady();
 function startFulfillment() {
 const PBFUL_ENTRY_MARKER = /^\/pos\/ui(?:\/|$)/.test(location.pathname) ? "data-pb-suite-fulfillment-pos" : "data-pb-suite-fulfillment-workspace";
 if (document.documentElement?.hasAttribute(PBFUL_ENTRY_MARKER)) return;
-document.documentElement?.setAttribute(PBFUL_ENTRY_MARKER,"1.2.18.21");
-document.documentElement?.setAttribute("data-pbful-installation","unified:1.2.18.21");
+document.documentElement?.setAttribute(PBFUL_ENTRY_MARKER,"1.2.18.22");
+document.documentElement?.setAttribute("data-pbful-installation","unified:1.2.18.22");
 
 
 
@@ -1289,7 +1289,7 @@ if(document.body)pbEnsureLanguageEntry();else document.addEventListener("DOMCont
 
 (function () {
 const PBFUL_MODE = /^\/pos\/ui(?:\/|$)/.test(location.pathname) ? "desktop" : "workspace";
-const PBFUL_VERSION = "1.2.18.21";
+const PBFUL_VERSION = "1.2.18.22";
 
 (function () {
     "use strict";
@@ -1332,6 +1332,7 @@ const PBFUL_VERSION = "1.2.18.21";
         eventSequence: "pbful_event_sequence_v1",
         box: "pbful_box_cache_v2",
         theme: "pbful_theme_v1",
+        lineGrouping: "pbful_line_grouping_v1",
         prepickOrders: "pbful_prepick_orders_v1",
         cancelServerIds: "pbful_cancel_server_ids_v1",
         imageZoom: "pbful_image_zoom_v1",
@@ -2860,7 +2861,7 @@ function legacyReviewReplay(events, snapshot) {
 
     async function readScanCatalog(productIds) {
         const fields = await discoverProductCodeFields();
-        const products = await readProductsByIds(productIds, fields, true);
+        const products = await readProductsByIds(productIds, fields);
         return {products, systemCodes: await collectSystemCodes(products, fields)};
     }
 
@@ -2985,16 +2986,12 @@ function legacyReviewReplay(events, snapshot) {
         return ["id", "display_name", "default_code", "barcode", "tracking", "product_tmpl_id", "uom_id", ...codeFields];
     }
 
-    async function readProductsByIds(productIds, codeFields, includeCategory = false) {
+    async function readProductsByIds(productIds, codeFields) {
         if (!productIds.length) return [];
-        const fields = productReadFields(codeFields);
-        if (includeCategory) fields.push('categ_id');
         try {
-            return await readAll("product.product", [["id", "in", productIds]], fields, 1000);
+            return await readAll("product.product", [["id", "in", productIds]], productReadFields(codeFields), 1000);
         } catch (error) {
             if (isNetworkError(error)) throw error;
-            // Category access can differ from scan permissions. Preserve alternate barcodes.
-            if (includeCategory) return readProductsByIds(productIds, codeFields);
             state.productCodeFields = [];
             state.productCodeFieldLabels = {};
             state.productCodeFieldDefs = {};
@@ -7127,7 +7124,6 @@ function inspectOfflineQueue(storage, baseKey) {
             ? root.querySelector(`[data-extra-qty-for="${focus.id}"]`)?.closest('.pbful-wrong-line')
             : root.querySelector(`[data-move-id="${focus.id}"]`);
         if (!element) return;
-        if (state.productFocusApplied !== focus.token) revealFilteredProduct(element);
         const sameProduct = element.classList.contains('pbful-product-selected');
         if (state.productFocusApplied === focus.token && sameProduct) return;
         // Highlight in place, including repeated scans on the same row.
@@ -7265,7 +7261,6 @@ function inspectOfflineQueue(storage, baseKey) {
                 fix.addEventListener('click',()=>{
                     if(state.detail?.picking.id!==state.validationIssues?.pickingId)return;
                     const target=problems.map(p=>root.querySelector(p.selector)).find(Boolean);if(!target)return;
-                    revealFilteredProduct(target);
                     setMessageDrawer(Boolean(target.closest('.pbful-message-drawer')));
                     const card=target.closest('details.pbful-message-card');if(card)card.open=true;
                     target.scrollIntoView({block:'center'});target.tabIndex=-1;target.focus({preventScroll:true});
@@ -9062,43 +9057,44 @@ function inspectOfflineQueue(storage, baseKey) {
         return { readOnly, nativeFilled, requestChanged, salesPaused, requestCancelled, waitingPayment, canValidate, quantityLocked, extraQuantityLocked };
     }
 
-    const linePreferences = { pickingId: null, category: 0, sort: 'source' };
+    const linePreferences = { grouped: loadJson(LS.lineGrouping, true), sort: 'source' };
+    const productTypeCollator = new Intl.Collator('es-MX', {numeric: true, sensitivity: 'base'});
 
-    function productLineView(detail, productById, readOnly) {
-        const es = state.lang === 'es';
-        const collator = new Intl.Collator(es ? 'es-MX' : 'zh-CN', {numeric: true, sensitivity: 'base'});
-        const categories = new Map();
-        if (linePreferences.pickingId !== detail.picking.id) {
-            linePreferences.pickingId = detail.picking.id;
-            linePreferences.category = 0;
+    function groupProductLines(entries) {
+        // Match the POS cart's first-word groups. Only reorder presentation rows.
+        const groups = new Map();
+        for (const entry of entries) {
+            const type = entry.name.match(/^\S+/)?.[0].toUpperCase() || 'OTROS';
+            if (!groups.has(type)) groups.set(type, []);
+            groups.get(type).push(entry);
         }
-        // The scanner and bulk operations always use the original, complete move list.
+        const types = [...groups.keys()].sort(productTypeCollator.compare);
+        if (linePreferences.sort === 'za') types.reverse();
+        return types.flatMap(type => {
+            const items = groups.get(type);
+            return [{type, count: items.length}, ...items];
+        });
+    }
+
+    function productLineView(detail, productById) {
+        const es = state.lang === 'es';
+        const {grouped, sort} = linePreferences;
         const entries = detail.moves.map(move => {
             const product = productById.get(m2oId(move.product_id));
-            const field = product?.categ_id;
-            const category = m2oId(field) || -1;
-            const label = Array.isArray(field) ? field[1] : field?.display_name;
-            categories.set(category, label || (category < 0 ? (es ? 'Sin categoría' : '未分类') : '#' + category));
-            const display = product?.display_name || move.product_id?.[1] || '';
-            const prefix = '[' + product?.default_code + ']';
-            const name = display.startsWith(prefix) ? display.slice(prefix.length).trim() : display;
-            return {move, category, name: name || product?.default_code || display, model: product?.default_code || name};
+            const display = (product?.display_name || m2oName(move.product_id)).trim();
+            const name = display.replace(/^\[[^\]]+\]\s*/, '').trim();
+            return {move, name, model: product?.default_code || name};
         });
-        if (!categories.has(linePreferences.category)) linePreferences.category = 0;
-        const {category, sort} = linePreferences;
         if (sort !== 'source') {
+            const collator = new Intl.Collator(es ? 'es-MX' : 'zh-CN', {numeric: true, sensitivity: 'base'});
             const key = sort.startsWith('model-') ? 'model' : 'name';
             const direction = sort.endsWith('az') ? 1 : -1;
             entries.sort((a, b) => direction * collator.compare(a[key], b[key]));
         }
-        const count = category ? entries.filter(entry => entry.category === category).length : entries.length;
-        const options = [...categories].sort((a, b) => collator.compare(a[1], b[1]));
+        const toggle = es ? (grouped ? 'Agrupar: sí' : 'Agrupar: no') : (grouped ? '分组：开' : '分组：关');
         const controls = entries.length ? `<section id="pbful-line-tools">
-            <strong>${category ? count + '/' : ''}${entries.length} ${es ? 'productos' : '项商品'}</strong>
-            <select id="pbful-line-category" aria-label="${es ? 'Categoría de producto' : '商品分类'}">
-                <option value="0">${es ? 'Todas las categorías' : '全部分类'}</option>
-                ${options.map(([id, label]) => `<option value="${id}" ${category === id ? 'selected' : ''}>${esc(label)}</option>`).join('')}
-            </select>
+            <strong>${entries.length} ${es ? 'productos' : '项商品'}</strong>
+            <button type="button" data-act="toggle-line-grouping" aria-pressed="${grouped}">${toggle}</button>
             <select id="pbful-line-sort" aria-label="${es ? 'Orden de productos' : '商品排序'}">
                 <option value="source">${es ? 'Orden original' : '原单顺序'}</option>
                 <option value="az" ${sort === 'az' ? 'selected' : ''}>${es ? 'Nombre A–Z' : '名称 A–Z'}</option>
@@ -9106,21 +9102,8 @@ function inspectOfflineQueue(storage, baseKey) {
                 <option value="model-az" ${sort === 'model-az' ? 'selected' : ''}>${es ? 'Modelo A–Z' : '型号 A–Z'}</option>
                 <option value="model-za" ${sort === 'model-za' ? 'selected' : ''}>${es ? 'Modelo Z–A' : '型号 Z–A'}</option>
             </select>
-            ${category && !readOnly ? `<small>${es ? 'El escaneo y los cambios en bloque se aplican a todo el pedido.' : '扫码和批量操作仍按整单处理。'}</small>` : ''}
         </section>` : '';
-        return {entries, category, controls};
-    }
-
-    function revealFilteredProduct(target) {
-        if (!target.closest('.pbful-line[hidden]')) return;
-        // Keep the scan target and the validation shortcut visible, including fast quantity updates.
-        linePreferences.category = 0;
-        for (const row of root.querySelectorAll('.pbful-line[hidden]')) row.hidden = false;
-        const tools = root.getElementById('pbful-line-tools');
-        if (!tools) return;
-        tools.querySelector('select').value = '0';
-        tools.querySelector('strong').textContent = state.detail.moves.length + (state.lang === 'es' ? ' productos' : ' 项商品');
-        tools.querySelector('small')?.remove();
+        return {entries: grouped ? groupProductLines(entries) : entries, controls};
     }
 
     function tabletListHeader(readOnly) {
@@ -9139,7 +9122,7 @@ function inspectOfflineQueue(storage, baseKey) {
         const viewTech = displayTech(d);
         const p = Core.progress(viewTech, d.moves);
         const productById = new Map(d.products.map(item => [item.id, item]));
-        const lineView = productLineView(d, productById, readOnly);
+        const lineView = productLineView(d, productById);
         const picker = state.pickerDraft ?? suggestedPickerName();
         const sourceOwner = d.responsible?.name || t("unassigned");
         const extraEntries = Object.entries(viewTech.extraCounts || {}).filter(([, count]) => Number(count) > 0);
@@ -9167,13 +9150,14 @@ function inspectOfflineQueue(storage, baseKey) {
               const quantityValue = !salesPaused && state.quantityDrafts.has(`extra:${productId}`) ? state.quantityDrafts.get(`extra:${productId}`) : count;
               return `<article class="pbful-wrong-line"><img loading="lazy" alt="${esc(product.display_name)}" data-image="${productId}" role="button" tabindex="0" aria-label="${t("imagePreview")} · ${esc(product.display_name)}" src="/web/image/product.product/${productId}/image_128"><div class="pbful-line-name"><strong>${esc(product.default_code || `#${productId}`)}</strong><span title="${esc(product.display_name)}">${esc(product.display_name)}</span><div class="pbful-code-chips">${barcodeBadges(badgeEntries.get(Number(product.id)) || [])}</div></div><div class="pbful-wrong-count"><small title="${t("wrongCount")}">${state.lang==='es'?'Error':'错配'}</small><b>${count}</b></div><div class="pbful-step"><button aria-label="${t("decreaseWrong")}" data-extra-dec="${productId}" ${extraQuantityLocked ? "disabled" : ""}>−</button><input id="pbful-extra-qty-${productId}" data-extra-qty-for="${productId}" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="done" value="${esc(quantityValue)}" aria-label="${t("wrongCount")}" ${extraQuantityLocked ? "disabled" : ""}><button aria-label="${t("increaseWrong")}" data-extra-inc="${productId}" ${extraQuantityLocked ? "disabled" : ""}>＋</button><button class="pbful-clear-extra" data-extra-clear="${productId}" ${extraQuantityLocked ? "disabled" : ""}>${t("clearQty")}</button></div></article>`;
           }).join("")}</div></section>` : ""}
-          ${lineView.controls}<section class="pbful-lines" ${table ? 'id="pbful-tablet-list"' : ''}>${table && d.moves.length ? tabletListHeader(readOnly) : ''}${lineView.entries.map(({move, category}) => {
+          ${lineView.controls}<section class="pbful-lines" ${table ? 'id="pbful-tablet-list"' : ''}>${table && d.moves.length ? tabletListHeader(readOnly) : ''}${lineView.entries.map(({move, type, count}) => {
+              if (type) return `<h3 class="pbful-type-heading"><span>${esc(type)}</span><b>${count} ${state.lang === 'es' ? 'prod.' : '种'}</b></h3>`;
               const productId = Array.isArray(move.product_id) ? move.product_id[0] : move.product_id;
               const product = productById.get(productId) || { id: productId, display_name: move.product_id?.[1] || "" };
               const demand = Core.demandOf(move); const scanned = Number(viewTech.counts?.[String(move.id)] || 0); const onhand = Number(d.stock.get(productId) || 0);
               const quantityValue = !salesPaused && state.quantityDrafts.has(`move:${move.id}`) ? state.quantityDrafts.get(`move:${move.id}`) : scanned;
               const remaining = Math.max(0, demand - scanned); const excess = Math.max(0, scanned - demand); const complete = scanned === demand;
-              return `<article class="pbful-line ${onhand < demand ? "low" : ""} ${complete ? "complete" : ""} ${excess ? "over" : ""}" data-move-id="${move.id}" ${lineView.category && lineView.category !== category ? "hidden" : ""} data-stock-shortage="${!requestCancelled && !["done", "cancel"].includes(d.picking.state) && onhand < demand ? Number((demand - onhand).toFixed(6)) : 0}"><img loading="lazy" alt="${esc(product.display_name)}" data-image="${productId}" role="button" tabindex="0" aria-label="${t("imagePreview")} · ${esc(product.display_name)}" src="/web/image/product.product/${productId}/image_128"><div class="pbful-line-name"><div><strong>${esc(product.default_code || t("noReference"))}</strong>${complete && !requestCancelled && d.picking.state !== "cancel" ? `<span class="pbful-line-done">${d.picking.state === "done" ? t("done") : statusLabel("ready")}</span>` : excess ? `<span class="pbful-line-over">${t("excess")} ${excess}</span>` : ""}</div><span title="${esc(product.display_name)}">${esc(product.display_name)}</span>${table ? "" : `<div class="pbful-code-chips">${barcodeBadges(badgeEntries.get(Number(product.id)) || []) || `<span class="pbful-code-chip empty">${state.lang === "es" ? "Sin código" : "无可用条码"}</span>`}</div>`}</div><div class="pbful-line-numbers"><span>${t("qty")} <b>${demand}</b></span><span class="${onhand < demand ? "stock-low" : ""}">${t("stock")} <b>${onhand}</b></span><span class="${excess ? "quantity-over" : ""}">${excess ? t("excess") : t("remaining")} <b>${excess || remaining}</b></span></div><div class="pbful-step"><button aria-label="${t("decrease")}" data-dec="${move.id}" ${quantityLocked || scanned <= 0 ? "disabled" : ""}>−</button><input id="pbful-qty-${move.id}" data-qty-for="${move.id}" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="done" value="${esc(quantityValue)}" aria-label="${esc(product.default_code || product.display_name)} · ${t("setQty")}" title="${t("setQty")}" ${quantityLocked ? "disabled" : ""}><button aria-label="${t("increase")}" data-inc="${move.id}" ${quantityLocked ? "disabled" : ""}>＋</button></div></article>`;
+              return `<article class="pbful-line ${onhand < demand ? "low" : ""} ${complete ? "complete" : ""} ${excess ? "over" : ""}" data-move-id="${move.id}" data-stock-shortage="${!requestCancelled && !["done", "cancel"].includes(d.picking.state) && onhand < demand ? Number((demand - onhand).toFixed(6)) : 0}"><img loading="lazy" alt="${esc(product.display_name)}" data-image="${productId}" role="button" tabindex="0" aria-label="${t("imagePreview")} · ${esc(product.display_name)}" src="/web/image/product.product/${productId}/image_128"><div class="pbful-line-name"><div><strong>${esc(product.default_code || t("noReference"))}</strong>${complete && !requestCancelled && d.picking.state !== "cancel" ? `<span class="pbful-line-done">${d.picking.state === "done" ? t("done") : statusLabel("ready")}</span>` : excess ? `<span class="pbful-line-over">${t("excess")} ${excess}</span>` : ""}</div><span title="${esc(product.display_name)}">${esc(product.display_name)}</span>${table ? "" : `<div class="pbful-code-chips">${barcodeBadges(badgeEntries.get(Number(product.id)) || []) || `<span class="pbful-code-chip empty">${state.lang === "es" ? "Sin código" : "无可用条码"}</span>`}</div>`}</div><div class="pbful-line-numbers"><span>${t("qty")} <b>${demand}</b></span><span class="${onhand < demand ? "stock-low" : ""}">${t("stock")} <b>${onhand}</b></span><span class="${excess ? "quantity-over" : ""}">${excess ? t("excess") : t("remaining")} <b>${excess || remaining}</b></span></div><div class="pbful-step"><button aria-label="${t("decrease")}" data-dec="${move.id}" ${quantityLocked || scanned <= 0 ? "disabled" : ""}>−</button><input id="pbful-qty-${move.id}" data-qty-for="${move.id}" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="done" value="${esc(quantityValue)}" aria-label="${esc(product.default_code || product.display_name)} · ${t("setQty")}" title="${t("setQty")}" ${quantityLocked ? "disabled" : ""}><button aria-label="${t("increase")}" data-inc="${move.id}" ${quantityLocked ? "disabled" : ""}>＋</button></div></article>`;
           }).join("")}</section>
           <section class="pbful-issue-panel">${readOnly ? renderExceptionHistory(d) : ""}<div class="pbful-items-head"><div><small>${t("issueArea")}</small><strong>${d.tech.exception?.active ? esc(d.tech.exception.reason) : t("exceptionBtn")}</strong></div>${d.tech.exception?.active ? `<span>${esc(d.tech.exception.note || "")}</span>` : ""}</div><div class="pbful-exception"><select id="pbful-exception-reason" aria-label="${state.lang === "es" ? "Motivo de la incidencia" : "异常原因"}"><option value="缺货" ${state.exceptionReasonDraft === "缺货" ? "selected" : ""}>${t("reasonShortage")}</option><option value="找不到货" ${state.exceptionReasonDraft === "找不到货" ? "selected" : ""}>${t("reasonMissing")}</option><option value="商品损坏" ${state.exceptionReasonDraft === "商品损坏" ? "selected" : ""}>${t("reasonDamaged")}</option><option value="库存位置错误" ${state.exceptionReasonDraft === "库存位置错误" ? "selected" : ""}>${t("reasonLocation")}</option><option value="其他" ${state.exceptionReasonDraft === "其他" ? "selected" : ""}>${t("reasonOther")}</option></select><input id="pbful-exception-note" aria-label="${t("note")}" value="${esc(state.exceptionNoteDraft)}" placeholder="${t("note")}"><button class="danger" data-act="exception">${t("exceptionBtn")}</button>${d.tech.exception?.active ? `<button data-act="resolve">${t("resolve")}</button>` : ""}</div>${unknownScans.length ? `<div class="pbful-unknown-log"><div class="pbful-unknown-title"><strong>${t("unknownHistory")}</strong><small>${unknownScans.length}</small></div><div class="pbful-unknown-items">${unknownScans.map(renderPendingScanError).join("")}</div></div>` : ""}</section></main>
         </div>`;
@@ -9841,7 +9825,14 @@ function inspectOfflineQueue(storage, baseKey) {
             if (el.closest(".pbful-prompt")) return;
             if (state.bulkAction && act !== "close" && act !== "back" && !el.dataset.image && !el.dataset.native) return toast(t("bulkBusy"), "warn");
             try {
-                if (act === 'confirm-packed') await confirmPacked();
+                if (act === 'toggle-line-grouping') {
+                    linePreferences.grouped = !linePreferences.grouped;
+                    try { saveJson(LS.lineGrouping, linePreferences.grouped); }
+                    catch (_) { /* Keep the current view usable if storage is full. */ }
+                    render();
+                    if (state.scanOnly && !isReadOnlyDetail()) focusScan();
+                }
+                else if (act === 'confirm-packed') await confirmPacked();
                 else if (act === "close") await closeOverlay();
                 else if (act === "back") { if (!await canLeaveDetail()) return; stopCamera(); resetScanInputCandidate(false); resetExternalScanBuffer(false); cancelScanFinalization(); clearProductSearch(false); productSearchInputElement()?.blur(); pickerNameInputElement()?.blur(); state.productInputFocused = false; state.messageDrawerOpen = false; state.messageDrawerDismissed = false; state.messagePaneTyped = false; state.view = "dashboard"; state.detail = null; state.session = null; state.pickerDraft = null; state.lastAction = null; state.lastMoveId = null; state.quantityDraftBases.clear(); state.quantityDrafts.clear(); state.exceptionNoteDraft = ""; workspaceNavigation.restoreReturn();render(); await refresh(true); }
                 else if (act === "refresh") { invalidateDashboardIndex(); await refresh(); }
@@ -9913,9 +9904,8 @@ function inspectOfflineQueue(storage, baseKey) {
             } catch (error) { handleMutationError(error); }
         });
         root.addEventListener("change", (event) => {
-            if (event.target.id === 'pbful-line-category' || event.target.id === 'pbful-line-sort') {
-                if (event.target.id === 'pbful-line-category') linePreferences.category = Number(event.target.value);
-                else linePreferences.sort = event.target.value;
+            if (event.target.id === 'pbful-line-sort') {
+                linePreferences.sort = event.target.value;
                 event.target.blur();
                 render();
                 if (state.scanOnly && !isReadOnlyDetail()) focusScan();
@@ -12935,15 +12925,17 @@ async function fulfillmentPay() {
 #pbful-line-tools {display:flex; align-items:center; flex-wrap:wrap; grid-column:1/-1; gap:5px 8px; margin:0 0 8px; font-size:13px; color:var(--pb-ink)}
 #pbful-line-tools strong {margin-inline-end:auto; white-space:nowrap; font-size:inherit; font-variant-numeric:tabular-nums}
 #pbful-line-tools select {min-width:0; max-width:100%; height:34px; min-height:34px; border:1px solid #cbd5e1; border-radius:6px; padding:3px 6px; color:#17233d; background:white; text-overflow:ellipsis}
-#pbful-line-category {flex:1 1 148px; max-width:280px!important}
-#pbful-line-sort {flex:0 1 auto}
-#pbful-line-tools small {flex:1 0 100%; color:#96540d; font-size:12px; line-height:1.3}
-#pbful-line-tools + .pbful-lines .pbful-line[hidden] {display:none!important}
-@container (max-width:420px) {
-    #pbful-line-tools {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px}
-    #pbful-line-tools strong, #pbful-line-tools small {grid-column:1/-1}
-    #pbful-line-tools select {width:100%}
+#pbful-line-tools button {min-height:34px; padding:3px 10px; border:1px solid #cbd5e1; border-radius:6px; background:white; color:#334155; font-weight:650}
+#pbful-line-tools button[aria-pressed=true] {background:#2563eb; border-color:#2563eb; color:white}
+.pbful-lines > .pbful-type-heading {
+    grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; gap:8px;
+    min-width:0; min-height:27px; margin:0; padding:3px 10px; box-sizing:border-box;
+    border:1px solid #cbd5e1; border-radius:7px; background:#f1f5f9; color:#1e293b;
+    font:800 12px/1.4 "Segoe UI","Microsoft YaHei",sans-serif; letter-spacing:.3px;
 }
+.pbful-type-heading > span {min-width:0; overflow-wrap:anywhere}
+.pbful-type-heading > b {flex:none; padding:1px 7px; border-radius:999px; color:#1d4ed8; background:#dbeafe; font-size:11px; letter-spacing:0}
+#pbful-tablet-list > .pbful-type-heading {border:0; border-bottom:1px solid #d7dfea; border-radius:0; padding-inline:14px}
 .pbful-shell:has(#pbful-tablet-list) .pbful-detail-head {min-height:52px !important; padding:6px 16px !important}
 .pbful-shell:has(#pbful-tablet-list) .pbful-detail-title strong {font:700 20px/1.2 "Segoe UI","Microsoft YaHei",sans-serif !important}
 .pbful-shell:has(#pbful-tablet-list) .pbful-detail-head button {font-size:13px !important; min-height:36px !important}

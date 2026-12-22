@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Sincronizar con Ventas, copiar y reembolsar
 // @name:en       POS · Sync orders to Sales, copy and refund
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.27
+// @version      1.0.28
 // @description  按 F11 将当前 POS 订单同步到后台销售单，支持复制已付款订单和整单退款。
 // @author       Playbox
 // @run-at       document-start
@@ -50,7 +50,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-orders")) return;
-document.documentElement?.setAttribute("data-pb-suite-orders","1.0.27");
+document.documentElement?.setAttribute("data-pb-suite-orders","1.0.28");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -671,11 +671,11 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
     return {
         read,
         unresolved:record=>record && ["prepared","unknown"].includes(record.status),
-        begin(uuid,method,serverId=null,linkSnapshot=null,posWarehouse=null) {
+        begin(uuid,method,serverId=null,linkSnapshot=null,posWarehouse=null,bindingId=null,posId=null,carryRows=true) {
             const prior=read(uuid);
             if(prior && ["prepared","unknown"].includes(prior.status)) throw new Error("Previous sales write needs review");
             if(!["create","write"].includes(method)) throw new Error("Unsupported sales mutation");
-            return save({schema:1,orderUuid:uuid,operationId:makeId(),method,serverId,status:"prepared",createdAt:now(),linkSnapshot,posWarehouse,deferred:prior?.deferred});
+            return save({schema:1,orderUuid:uuid,operationId:makeId(),method,serverId,status:"prepared",createdAt:now(),linkSnapshot,posWarehouse,bindingId,posId,deferred:carryRows ? prior?.deferred : null});
         },
         confirm:(record,serverId)=>update(record,{status:"confirmed",serverId,confirmedAt:now()}),
         uncertain:(record,serverId=null)=>update(record,{status:"unknown",serverId:serverId||record.serverId,failedAt:now()}),
@@ -688,6 +688,24 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
 }
 
     const pbSaleWrites = createSaleWriteJournal(localStorage, () => crypto.randomUUID());
+    // The POS UUID locates the journal. Only the independent ID identifies the quotation.
+    const pbBindingOrigin=id=>"POS-F11:"+id;
+    function pbOwnsSale(order,record) {
+        if (!record?.bindingId) return true; // pre-1.0.28 still requires customer + line evidence
+        if (record.orderUuid!==order.uuid || (record.posId && record.posId!==order.id)) return false;
+        const marker=order.uiState?.pbF11;
+        if (marker) return marker.uuid===order.uuid && marker.id===record.bindingId;
+        // Odoo may reconstruct a persisted draft without local UI state.
+        if (record.posId) return true;
+        if (order.uiState && !Number.isSafeInteger(order.id)) return false;
+        // First save can predate the server ID. A reused UUID alone is never proof.
+        return order.lines.some(line=>pbDeferredRow(record.deferred,line) ||
+            record.linkSnapshot?.lines?.some(row=>row.uuid===line.uuid && row.productId===line.product_id?.id));
+    }
+    function pbRememberSale(order,record) {
+        if (order.uiState && record?.bindingId)
+            order.uiState.pbF11={uuid:order.uuid,id:record.bindingId};
+    }
     // F11 only. Keep native cart links locally. A server draft must not claim the quotation.
     function pbDeferredRow(binding,line) {
         return binding?.rows.find(([uuid,product])=>uuid===line.uuid && product===line.product_id?.id);
@@ -700,7 +718,11 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
             const data=original.apply(this,args);
             if (!this.uuid || !["draft","cancel","paid"].includes(this.state)) return data;
             let binding;
-            try { binding=pbSaleWrites.read(this.uuid)?.deferred; }
+            try {
+                const record=pbSaleWrites.read(this.uuid);
+                if (!pbOwnsSale(this,record)) return data;
+                binding=record?.deferred;
+            }
             catch (err) { console.warn("F11: cannot read local quotation link",err); return data; }
             if (!Array.isArray(binding?.rows) || !binding.rows.length) return data;
             const commands=data.lines || [];
@@ -816,7 +838,7 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
     }
     async function pbLinkSaleOrder(pos,order,saleId,snapshot,posWarehouse=null,record=null) {
         const salePartnerId=snapshot.partnerId || PB_DEFAULT_SALE_PARTNER_ID;
-        const origin="POS-UUID:"+order.uuid;
+        const origin=record?.bindingId ? pbBindingOrigin(record.bindingId) : "POS-UUID:"+order.uuid;
         const kwargs=posWarehouse ? {context:{allowed_company_ids:[posWarehouse.companyId]}} : {};
         const [quotes,rows]=await Promise.all([
             callOdoo("sale.order","read",[[saleId],["name","origin","state","partner_id","currency_id","pricelist_id","fiscal_position_id","warehouse_id","amount_total","order_line"]],kwargs),
@@ -884,9 +906,14 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
         }
         return quote.name;
     }
-    // A cleared POS cart can keep its UUID. Origin and the local journal only locate candidates.
+    // Never infer a new binding from a customer, SKU, display number or an old order origin.
     function pbQuoteMatches(snapshot,sale,journal) {
-        if (!sale || sale.origin!=="POS-UUID:"+snapshot.uuid || !Array.isArray(sale.order_line)) return false;
+        if (!sale || !Array.isArray(sale.order_line)) return false;
+        if (journal?.bindingId) {
+            return journal.orderUuid===snapshot.uuid && journal.status==="confirmed" &&
+                journal.serverId===sale.id && sale.origin===pbBindingOrigin(journal.bindingId);
+        }
+        if (sale.origin!=="POS-UUID:"+snapshot.uuid) return false;
         const partner=Array.isArray(sale.partner_id)?sale.partner_id[0]:sale.partner_id;
         if (partner!==(snapshot.partnerId || PB_DEFAULT_SALE_PARTNER_ID)) return false;
         const ids=new Set(sale.order_line);
@@ -923,7 +950,7 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
     }
     async function pbFinishLockedSaleLink(pos,order,id,snapshot) {
         const record=pbSaleWrites.read(order.uuid);
-        if (record?.serverId!==id || record.status!=="confirmed")
+        if (record?.serverId!==id || record.status!=="confirmed" || !pbOwnsSale(order,record))
             throw new Error(pbUiText("销售单写入记录已变化，请重新核对。","El registro del envío cambió. Revisa la venta."));
         try {
             const name=await pbLinkSaleOrder(pos,order,id,snapshot,record.posWarehouse,record);
@@ -944,6 +971,7 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
             )); return false;
         }
         if(!pbSaleWrites.unresolved(journal)) return true;
+        if (journal.bindingId) origin=pbBindingOrigin(journal.bindingId);
         let records=[];
         if(journal.serverId) records=[{id:journal.serverId,name:"#"+journal.serverId}];
         else {
@@ -984,12 +1012,21 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
             if(window.posmodel.config?.id!==configId || (latest?.operationId||null)!==expectedVersion || order.finalized || (order.state && order.state!=="draft"))
                 throw new Error(pbUiText("订单或提交记录已变化，请重新核对后操作。","Cambió el pedido o el registro de envío. Revísalo de nuevo."));
             const knownId=method==="write"?Number(args[0]?.[0]):null;
+            // "Create another" always rotates the key. Migrate legacy links only after the old checks.
+            if (method==="write" && latest?.bindingId && (!pbOwnsSale(order,latest) ||
+                latest.serverId!==knownId || latest.status!=="confirmed"))
+                throw new Error(pbUiText("报价单绑定已变化，请重新核对。","Cambió el vínculo de la cotización."));
+            const bindingId=(method==="write" && latest?.bindingId) || crypto.randomUUID();
             let journal;
-            try { journal=pbSaleWrites.begin(order.uuid,method,knownId,snapshot,warehouse); }
+            try {
+                journal=pbSaleWrites.begin(order.uuid,method,knownId,snapshot,warehouse,bindingId,
+                    Number.isSafeInteger(order.id) && order.id>0 ? order.id : null,pbOwnsSale(order,latest));
+                pbRememberSale(order,journal);
+            }
             catch(error) { throw new Error(pbUiText("无法保存提交记录或上次提交仍待核对，本次未发送。","No se guardó el registro o hay un envío pendiente de revisión. No se envió nada.")); }
             let serverId=knownId;
             try {
-                const writeArgs=[...args.slice(0,-1),{...args.at(-1),warehouse_id:warehouse.warehouseId}];
+                const writeArgs=[...args.slice(0,-1),{...args.at(-1),origin:pbBindingOrigin(bindingId),warehouse_id:warehouse.warehouseId}];
                 const result=await callOdoo("sale.order",method,writeArgs,{context:{allowed_company_ids:[companyId]}});
                 if(method==="write" && result!==true) throw new Error("Sales write was not acknowledged");
                 if(method==="create") serverId=Number(result);
@@ -1020,15 +1057,18 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
     if (o.finalized || o.state !== "draft" || o.payment_ids?.length) {
         return showAlert(pbUiPair("当前订单已完成或不可编辑，不能同步覆盖。","El pedido está terminado o no se puede editar; no se sobrescribirá."), pbUiPair("无法同步","No se puede sincronizar"));
     }
-    const originValue = o.uuid ? `POS-UUID:${o.uuid}` : (o.name || "POS");
+    const legacyOrigin="POS-UUID:"+o.uuid;
     const configId=pos.config.id;
 
     if (!o.lines.length) return showAlert(pbUiText("当前订单为空。","El pedido está vacío."));
     if (!pbInstallSaleSync(Object.getPrototypeOf(o)))
         return showAlert(pbUiText("无法确认收银同步接口，未提交。","No se pudo verificar la sincronización del POS."));
     const snapshot=pbSaleSnapshot(o,pos);
-    if (!await pbCanStartSaleWrite(o, originValue)) return;
-    const pbSaleBaseline = pbSaleWrites.read(o.uuid);
+    if (!await pbCanStartSaleWrite(o,legacyOrigin)) return;
+    const localRecord=pbSaleWrites.read(o.uuid);
+    const pbSaleBaseline=pbOwnsSale(o,localRecord)?localRecord:null;
+    const originValue=pbSaleBaseline?.bindingId ? pbBindingOrigin(pbSaleBaseline.bindingId) : legacyOrigin;
+    if (pbSaleBaseline?.bindingId) pbRememberSale(o,pbSaleBaseline);
     if (pbSaleWrites.unresolved(pbSaleBaseline)) { await pbCanStartSaleWrite(o, originValue); return; }
     if (pbSaleBaseline?.status==="confirmed" && pbSaleBaseline.linkSnapshot) {
         const choice=await showChoice(pbUiText("上次已保存销售单，但还需要核对关联。","La venta ya se guardó. Falta verificar el vínculo."),[
@@ -1043,7 +1083,7 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
         }
         if(choice!=="revise")return;
     }
-    const pbExpectedSaleVersion = pbSaleBaseline?.operationId || null;
+    const pbExpectedSaleVersion = localRecord?.operationId || null;
     const saveSale=(method,args)=>pbCommitSaleWrite(o,method,args,pbExpectedSaleVersion,snapshot,configId);
     const globalNote = getOrderGlobalNote(o);
     let internalNoteRaw = "";
@@ -1091,17 +1131,17 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
 
     if (!orderLines.length) return showAlert(pbUiPair("当前订单为空。","El pedido está vacío."), pbUiPair("提示","Aviso"));
 
-    const baseVals = { partner_id: snapshot.partnerId || PB_DEFAULT_SALE_PARTNER_ID, origin: originValue, fiscal_position_id:snapshot.fiscalId };
+    const baseVals = { partner_id: snapshot.partnerId || PB_DEFAULT_SALE_PARTNER_ID, fiscal_position_id:snapshot.fiscalId };
     if (o.pricelist_id?.id) baseVals.pricelist_id = o.pricelist_id.id;
 
     const attached=new Set(o.lines.map(l=>l.sale_order_origin_id?.id).filter(Boolean));
     if(attached.size>1) return showAlert(pbUiText("这张收银单已关联多张销售单，请使用原生结算。","Este pedido ya abarca varias ventas. Usa la liquidación de Odoo."));
     const attachedId=[...attached][0];
     const preferred=pbSaleBaseline?.status==="confirmed" ? pbSaleBaseline.serverId : attachedId || pbSaleBaseline?.deferred?.sale;
-    const existed = await withLoading(() => preferred
+    const existed = localRecord?.bindingId && !pbSaleBaseline && !attachedId ? [] : await withLoading(() => preferred
         ? callOdoo("sale.order","read",[[preferred],["name","id","state","origin","partner_id","order_line"]])
         : callOdoo("sale.order","search_read",[[["origin","=",originValue]],["name","id","state","origin","partner_id","order_line"]],{limit:2,order:"id desc"}));
-    if (existed.length>1 || (preferred && existed[0]?.id!==preferred) || (attachedId && existed.some(s=>s.origin!==originValue)) ||
+    if ((pbSaleBaseline?.bindingId && existed.some(s=>s.origin!==originValue)) || existed.length>1 || (preferred && existed[0]?.id!==preferred) || (attachedId && existed.some(s=>s.origin!==originValue)) ||
         (attachedId && attachedId!==preferred && !(pbSaleBaseline?.linkSnapshot)))
         return showAlert(pbUiText("不能唯一对应原报价单，请先在后台核对。","No se pudo identificar una sola cotización de origen. Revisa Ventas."));
 

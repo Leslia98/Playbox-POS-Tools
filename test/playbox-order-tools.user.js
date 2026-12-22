@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Sincronizar con Ventas, copiar y reembolsar
 // @name:en       POS · Sync orders to Sales, copy and refund
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.26
+// @version      1.0.27
 // @description  按 F11 将当前 POS 订单同步到后台销售单，支持复制已付款订单和整单退款。
 // @author       Playbox
 // @run-at       document-start
@@ -50,7 +50,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-orders")) return;
-document.documentElement?.setAttribute("data-pb-suite-orders","1.0.26");
+document.documentElement?.setAttribute("data-pb-suite-orders","1.0.27");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -884,12 +884,25 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
         }
         return quote.name;
     }
+    // A cleared POS cart can keep its UUID. Origin and the local journal only locate candidates.
+    function pbQuoteMatches(snapshot,sale,journal) {
+        if (!sale || sale.origin!=="POS-UUID:"+snapshot.uuid || !Array.isArray(sale.order_line)) return false;
+        const partner=Array.isArray(sale.partner_id)?sale.partner_id[0]:sale.partner_id;
+        if (partner!==(snapshot.partnerId || PB_DEFAULT_SALE_PARTNER_ID)) return false;
+        const ids=new Set(sale.order_line);
+        const binding=journal?.deferred;
+        return snapshot.lines.some(row=>{
+            if (row.originId || row.saleLineId) return row.originId===sale.id && ids.has(row.saleLineId);
+            return binding?.sale===sale.id && binding.rows.some(([uuid,product,id])=>
+                uuid===row.uuid && product===row.productId && ids.has(id));
+        });
+    }
     async function pbRewriteCommands(pos,order,id,commands,snapshot) {
         const linked=await callOdoo("pos.order.line","search_read",[[["sale_order_origin_id","=",id]],["order_id"]]);
         if (linked.some(line=>!Number.isSafeInteger(order.id) || line.order_id?.[0]!==order.id))
             throw new Error(pbUiText("另一张收银单已关联此销售单，请先查看原单。","Otra orden de caja ya está vinculada a esta venta."));
-        const [sale]=await callOdoo("sale.order","read",[[id],["origin","state","order_line"]]);
-        if (!sale || sale.origin!=="POS-UUID:"+order.uuid || !["draft","sent"].includes(sale.state))
+        const [sale]=await callOdoo("sale.order","read",[[id],["id","origin","state","partner_id","order_line"]]);
+        if (sale?.id!==id || !pbQuoteMatches(snapshot,sale,pbSaleWrites.read(order.uuid)) || !["draft","sent"].includes(sale.state))
             throw new Error(pbUiText("销售单已变化，请重新核对。","La venta cambió. Vuelve a revisarla."));
         pbCheckSaleSnapshot(pos,order,snapshot);
         const keep=new Set();
@@ -1086,9 +1099,9 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
     const attachedId=[...attached][0];
     const preferred=pbSaleBaseline?.status==="confirmed" ? pbSaleBaseline.serverId : attachedId || pbSaleBaseline?.deferred?.sale;
     const existed = await withLoading(() => preferred
-        ? callOdoo("sale.order","read",[[preferred],["name","id","state","origin"]])
-        : callOdoo("sale.order","search_read",[[["origin","=",originValue]],["name","id","state","origin"]],{limit:2,order:"id desc"}));
-    if (existed.length>1 || (preferred && !existed.length) || existed.some(s=>s.origin!==originValue) ||
+        ? callOdoo("sale.order","read",[[preferred],["name","id","state","origin","partner_id","order_line"]])
+        : callOdoo("sale.order","search_read",[[["origin","=",originValue]],["name","id","state","origin","partner_id","order_line"]],{limit:2,order:"id desc"}));
+    if (existed.length>1 || (preferred && existed[0]?.id!==preferred) || (attachedId && existed.some(s=>s.origin!==originValue)) ||
         (attachedId && attachedId!==preferred && !(pbSaleBaseline?.linkSnapshot)))
         return showAlert(pbUiText("不能唯一对应原报价单，请先在后台核对。","No se pudo identificar una sola cotización de origen. Revisa Ventas."));
 
@@ -1096,7 +1109,18 @@ function createSaleWriteJournal(storage, makeId, now = Date.now) {
     if (existed && existed.length > 0) {
       const so = existed[0];
       const state = so.state || "draft";
-      if (state === "cancel") {
+      if (!pbQuoteMatches(snapshot,so,pbSaleBaseline)) {
+        const action=await showChoice(pbUiPair(
+          `未能核实当前商品和客户属于旧单 ${so.name}。旧单不会被覆盖。`,
+          `No se pudo verificar el cliente y las líneas de ${so.name}. No se reemplazará.`),[
+          {label:pbUiPair("查看旧单","Ver pedido anterior"),value:"view",secondary:true},
+          {label:pbUiPair("另建报价单","Crear otra cotización"),value:"new",primary:true},
+          {label:pbUiPair("取消","Cancelar"),value:"cancel",secondary:true}
+        ],pbUiPair("保护旧单","Proteger pedido anterior"));
+        if (action==="view") window.open(`/web#id=${so.id}&model=sale.order&view_type=form`,"_blank");
+        if (action!=="new") return;
+        finalSoId=await withLoading(()=>saveSale("create",[{...baseVals,order_line:orderLines}]));
+      } else if (state === "cancel") {
         const createNew = await showConfirm(pbUiPair(`销售单 ${so.name} 已被取消。\n是否创建新单？`,`El pedido ${so.name} está cancelado.\n¿Deseas crear otro?`), { title: pbUiPair("订单已取消","Pedido cancelado"), confirmText: pbUiPair("创建新单","Crear otro pedido"), cancelText: pbUiPair("查看旧单","Ver pedido anterior") });
         if (createNew === null) return;
         if (createNew === false) { window.open(`/web#id=${so.id}&model=sale.order&view_type=form`, "_blank"); return; }

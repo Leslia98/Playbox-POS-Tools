@@ -21,7 +21,7 @@
 | [收银｜小票与确认单打印](./playbox-receipt-printing.user.js) | 小票与打印 | 1.0.21 |
 | [收银｜现金存入与支出明细](./playbox-cash-details.user.js) | 现金明细 | 1.0.20 |
 | [收银｜切单与付款快捷键](./playbox-ui-shortcuts.user.js) | 界面与快捷操作 | 1.0.29 |
-| [收银｜订单同步到后台、复制与退款](./playbox-order-tools.user.js) | 订单工具 | 1.0.26 |
+| [收银｜订单同步到后台、复制与退款](./playbox-order-tools.user.js) | 订单工具 | 1.0.27 |
 | [盘点｜HR27 实盘同步到表格](./playbox-hr27-stocktake.user.js) | HR27 盘点实时填表 | 1.0.3 |
 
 HR27 盘点在每个站点单独绑定表格。首次为一个站点配置时，请打开完整包里的 HR27 配置工具。只有已绑定的正式站会写入指定的表格，另设的测试站只预览。[HR27 配置和旧版升级说明](./hr27-stocktake/README.md)

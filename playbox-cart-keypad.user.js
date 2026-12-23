@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Teclado numérico del carrito
 // @name:en       POS · Cart number pad
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.0
+// @version      1.0.1
 // @description  单独控制购物车下方的键盘按钮、手机双行数字键盘和电脑侧边键盘。
 // @author       Playbox
 // @run-at       document-start
@@ -15,6 +15,8 @@
 // @noframes
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_registerMenuCommand
+// @grant        GM_unregisterMenuCommand
 // @updateURL    https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-cart-keypad.user.js
 // @downloadURL  https://raw.githubusercontent.com/Leslia98/Playbox-POS-Tools/main/playbox-cart-keypad.user.js
 // ==/UserScript==
@@ -41,7 +43,7 @@
         const asset = document.querySelector(assets);
         if (bodyMatches && (runtimeMatches || asset)) {
             if (document.documentElement.hasAttribute("data-pb-cart-keypad")) return;
-            document.documentElement.setAttribute("data-pb-cart-keypad","1.0.0");
+            document.documentElement.setAttribute("data-pb-cart-keypad","1.0.1");
             setupCartKeypad();
         } else if (++attempts < 120 && (document.readyState !== "complete" || bodyMatches || asset || app)) {
             setTimeout(startWhenOdooReady, 500);
@@ -92,7 +94,24 @@
         close.className = "btn btn-light";
         head.append(title,close);
         const storageKey = "hidden:" + location.origin;
-        let savedHidden = GM_getValue(storageKey, null);
+        const buttonKey = "showButton:" + location.origin;
+        let savedHidden = GM_getValue(storageKey, false);
+        let showButton = GM_getValue(buttonKey, true);
+        let menuId, menuLabel;
+        function refreshMenu() {
+            if (typeof GM_registerMenuCommand !== "function" || typeof GM_unregisterMenuCommand !== "function") return;
+            const label = isSpanish()
+                ? "Botón de teclado: " + (showButton ? "Visible" : "Oculto")
+                : "键盘按钮：" + (showButton ? "显示" : "隐藏");
+            if (menuLabel === label) return;
+            if (menuId != null) GM_unregisterMenuCommand(menuId);
+            menuLabel = label;
+            menuId = GM_registerMenuCommand(label, () => {
+                showButton = !showButton;
+                GM_setValue(buttonKey, showButton);
+                schedule();
+            });
+        }
         const button = document.createElement("button");
         button.type = "button";
         button.id = "pb-cart-keypad-toggle";
@@ -103,6 +122,7 @@
         const buttonLabel = document.createElement("span");
         buttonLabel.className = "pb-keypad-label";
         button.append(icon,buttonLabel);
+        // Avoid a second control while an older printing script is still installed.
         const receiptButton = () => screen?.querySelector(".leftpane .control-buttons #pb-toggle-numpad-btn");
         function toggle() {
             const existing = receiptButton();
@@ -120,7 +140,8 @@
         });
         document.addEventListener("keydown", event=>{
             if (event.ctrlKey && event.key === "`" && screen?.getClientRects().length &&
-                button.isConnected && !receiptButton() && !document.querySelector(".modal.show,dialog[open]")) {
+                screen.dataset.pbPadLayout && ["side","compact"].includes(screen.dataset.pbPadLayout) &&
+                !event.repeat && !receiptButton() && !document.querySelector(".modal.show,dialog[open]")) {
                 event.preventDefault();
                 event.stopImmediatePropagation();
                 toggle();
@@ -143,6 +164,7 @@
         }
         function refresh() {
             scheduled = false;
+            refreshMenu();
             const next = document.querySelector(".product-screen");
             const pane = next?.querySelector(".rightpane");
             if (screen !== next || right !== pane) {
@@ -157,7 +179,10 @@
             }
             const pad = screen?.querySelector(".leftpane .subpads > .numpad");
             if (!pad || pad.children.length !== 16 || !pad.querySelector("button.numpad-qty")) {
-                if (screen) screen.dataset.pbPadLayout = pad ? "native" : "pending";
+                if (screen) {
+                    delete screen.dataset.pbKeypadHidden;
+                    screen.dataset.pbPadLayout = pad ? "native" : "pending";
+                }
                 button.remove();head.remove();return;
             }
             const controls = screen.querySelector(".leftpane .pads .control-buttons");
@@ -167,10 +192,10 @@
             const existing = receiptButton();
             const more = compact ? screen.querySelector(".leftpane .actionpad .mobile-more-button") : null;
             const host = more?.parentElement || controls;
-            if (existing?.getClientRects().length || !host) button.remove();
+            if (!showButton || existing?.getClientRects().length || !host) button.remove();
             else if (button.parentElement !== host) host.insertBefore(button, more || null);
             const receiptHidden = Boolean(screen.closest(".pb-numpad-hidden"));
-            const hidden = existing ? receiptHidden : (savedHidden ?? receiptHidden);
+            const hidden = existing ? receiptHidden : savedHidden;
             if (existing) delete screen.dataset.pbKeypadHidden;
             else screen.dataset.pbKeypadHidden = String(hidden);
             const spanish = isSpanish();

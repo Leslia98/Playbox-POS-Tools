@@ -17,12 +17,14 @@
 | [收银｜商品百分比折扣](./playbox-discount.user.js) | 优惠 | 0.2.14 |
 | [收银｜小盒码与包装换算](./playbox-packaging-barcodes.user.js) | 包装条码与单位 | 1.0.28 |
 | [收银｜购物车分组与商品库存](./playbox-products-cart.user.js) | 商品与购物车 | 1.0.25 |
-| [收银｜购物车数字键盘](./playbox-cart-keypad.user.js) | 购物车下方开关、手机双行键盘、电脑侧边键盘 | 1.0.0 |
-| [收银｜小票与确认单打印](./playbox-receipt-printing.user.js) | 小票与打印 | 1.0.21 |
+| [收银｜购物车数字键盘](./playbox-cart-keypad.user.js) | 购物车下方开关、手机双行键盘、电脑侧边键盘 | 1.0.1 |
+| [收银｜小票与确认单打印](./playbox-receipt-printing.user.js) | 小票与打印 | 1.0.22 |
 | [收银｜现金存入与支出明细](./playbox-cash-details.user.js) | 现金明细 | 1.0.20 |
 | [收银｜切单与付款快捷键](./playbox-ui-shortcuts.user.js) | 界面与快捷操作 | 1.0.29 |
 | [收银｜订单同步到后台、复制与退款](./playbox-order-tools.user.js) | 订单工具 | 1.0.28 |
 | [盘点｜HR27 实盘同步到表格](./playbox-hr27-stocktake.user.js) | HR27 盘点实时填表 | 1.0.4 |
+
+小票打印 1.0.22 仅管理打印。请同时更新购物车数字键盘至 1.0.1，在它的脚本菜单中设置键盘按钮。按 Ctrl + 反引号切换商品页数字键盘。原先只存于打印脚本的键盘设置需重新选择。
 
 HR27 盘点在每个站点单独绑定表格。首次为一个站点配置时，请打开完整包里的 HR27 配置工具。只有已绑定的正式站会写入指定的表格，另设的测试站只预览。[HR27 配置和旧版升级说明](./hr27-stocktake/README.md)
 

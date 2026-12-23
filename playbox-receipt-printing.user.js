@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Impresión de tickets y confirmaciones
 // @name:en       POS · Receipts and confirmation printing
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.21
+// @version      1.0.22
 // @description  排版和打印收款小票、确认单。
 // @author       Playbox
 // @run-at       document-start
@@ -55,7 +55,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-receipt")) return;
-document.documentElement?.setAttribute("data-pb-suite-receipt","1.0.21");
+document.documentElement?.setAttribute("data-pb-suite-receipt","1.0.22");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -360,7 +360,7 @@ function createSuitePreferences(api, plan, migration, registerMenu, notify) {
 }
 
 
-const pbMigrationPlan = PBMigration.buildPlan("receipt",{"pb_pos_toggles_v1:https://playboxelectronics1.odoo.com:pb_pos_hide_numpad_only": "bfalse", "pb_pos_toggles_v1:https://playboxelectronics1.odoo.com:pb_pos_show_keyboard_btn": "btrue", "pb_pos_toggles_v1:https://playboxelectronics1.odoo.com:pb_pos_show_print_btn": "btrue", "pb_pos_toggles_v1:https://pb-10-9-1.odoo.com:pb_pos_hide_numpad_only": "bfalse", "pb_pos_toggles_v1:https://pb-10-9-1.odoo.com:pb_pos_show_keyboard_btn": "bfalse", "pb_pos_toggles_v1:https://pb-10-9-1.odoo.com:pb_pos_show_print_btn": "bfalse"},["pb_pos_toggles_v1:https://playboxelectronics1.odoo.com:pb_pos_hide_numpad_only", "pb_pos_toggles_v1:https://playboxelectronics1.odoo.com:pb_pos_show_keyboard_btn", "pb_pos_toggles_v1:https://playboxelectronics1.odoo.com:pb_pos_show_print_btn", "pb_pos_toggles_v1:https://pb-10-9-1.odoo.com:pb_pos_hide_numpad_only", "pb_pos_toggles_v1:https://pb-10-9-1.odoo.com:pb_pos_show_keyboard_btn", "pb_pos_toggles_v1:https://pb-10-9-1.odoo.com:pb_pos_show_print_btn"]);
+const pbMigrationPlan = PBMigration.buildPlan("receipt",{"pb_pos_toggles_v1:https://playboxelectronics1.odoo.com:pb_pos_show_print_btn":"btrue","pb_pos_toggles_v1:https://pb-10-9-1.odoo.com:pb_pos_show_print_btn":"bfalse"},["pb_pos_toggles_v1:https://playboxelectronics1.odoo.com:pb_pos_show_print_btn","pb_pos_toggles_v1:https://pb-10-9-1.odoo.com:pb_pos_show_print_btn"]);
 
 const PBPrefs = (()=>{try{return createSuitePreferences(
  {get:(key,fallback)=>GM_getValue(key,fallback),set:(key,value)=>GM_setValue(key,value),delete:key=>GM_deleteValue(key)},
@@ -1087,12 +1087,8 @@ const start = () => {
 (function () {
   "use strict";
 
-  const LS_KEY = "pb_pos_hide_numpad_only";
-  const LS_SHOW_KB_BTN = "pb_pos_show_keyboard_btn";
   const LS_SHOW_PRINT_BTN = "pb_pos_show_print_btn";
-  const BTN_ID = "pb-toggle-numpad-btn";
   const PRINT_BTN_ID = "pb-print-confirm-btn";
-  const HIDE_CLASS = "pb-numpad-hidden";
 
   // 保持旧版本按网站区分设置的行为；同一网站不同 POS 共享设置。
   // GM 存储属于油猴脚本，不属于 Odoo 网站的 localStorage。
@@ -1117,7 +1113,6 @@ const start = () => {
     PBPrefs.set(STORE_PREFIX + key, !!enabled);
   }
 
-  function getShowKeyboardBtn() { return getSetting(LS_SHOW_KB_BTN); }
   function getShowPrintBtn() { return getSetting(LS_SHOW_PRINT_BTN); }
 
   function injectCSS() {
@@ -1125,8 +1120,7 @@ const start = () => {
     const style = document.createElement("style");
     style.id = "pb-pos-toggle-style";
     style.textContent = `
-      .${HIDE_CLASS} .numpad { display:none !important; }
-      #${BTN_ID}, #${PRINT_BTN_ID} {
+      #${PRINT_BTN_ID} {
         font-weight: 700 !important;
         white-space: nowrap;
         min-width: 10px;
@@ -1150,30 +1144,6 @@ const start = () => {
 
   function getPosModel() {
     return unsafeWindow.posmodel || window.posmodel || null;
-  }
-
-  // 只应用界面状态，不在 DOM 变化时重新写入存储。
-  function applyHidden(hidden) {
-    const root = getPosRoot();
-    if (!root) return;
-    if (root.classList.contains(HIDE_CLASS) !== hidden) {
-      root.classList.toggle(HIDE_CLASS, hidden);
-    }
-    const btn = document.getElementById(BTN_ID);
-    if (btn) {
-      const targetLabel = pbUiText("键盘", "Teclado");
-      if (btn.textContent !== targetLabel) btn.textContent = targetLabel;
-      btn.classList.toggle("btn-warning", hidden);
-      btn.classList.toggle("btn-secondary", !hidden);
-    }
-  }
-
-  function toggleHidden() {
-    const root = getPosRoot();
-    if (!root) return;
-    const hidden = !root.classList.contains(HIDE_CLASS);
-    setSetting(LS_KEY, hidden);
-    applyHidden(hidden);
   }
 
   function getCurrentOrder() {
@@ -1243,30 +1213,14 @@ const start = () => {
     }
   }
 
-  function ensureButtons() {
-    const showKb = getShowKeyboardBtn();
+  function ensurePrintButton() {
     const showPrint = getShowPrintBtn();
-    const kbBtn = document.getElementById(BTN_ID);
-    if (!showKb && kbBtn) kbBtn.remove();
     const printBtn = document.getElementById(PRINT_BTN_ID);
     if (!showPrint && printBtn) printBtn.remove();
 
     const root = getPosRoot();
     const controlButtons = root && root.querySelector(".pads .control-buttons");
     if (controlButtons) {
-      if (showKb && !document.getElementById(BTN_ID)) {
-        const btn = document.createElement("button");
-        btn.id = BTN_ID;
-        btn.type = "button";
-        btn.className = "btn btn-secondary btn-lg lh-lg flex-shrink-0";
-        btn.textContent = pbUiText("键盘","Teclado");
-        btn.addEventListener("click", (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          toggleHidden();
-        });
-        controlButtons.appendChild(btn);
-      }
       if (showPrint && !document.getElementById(PRINT_BTN_ID)) {
         const btn = document.createElement("button");
         btn.id = PRINT_BTN_ID;
@@ -1281,8 +1235,6 @@ const start = () => {
         controlButtons.appendChild(btn);
       }
     }
-    // 每次重新找到当前根节点；不使用只执行一次的 restoredOnce。
-    applyHidden(getSetting(LS_KEY));
   }
 
   let menuIds = [];
@@ -1291,21 +1243,12 @@ const start = () => {
         typeof GM_unregisterMenuCommand !== "function") return;
     menuIds.forEach((id) => GM_unregisterMenuCommand(id));
     menuIds = [];
-    const kbEnabled = getShowKeyboardBtn();
     const printEnabled = getShowPrintBtn();
-    menuIds.push(GM_registerMenuCommand(
-      `${kbEnabled ? "✅" : "❌"} ${pbUiText("键盘按钮","Botón de teclado")}: ${kbEnabled ? pbUiText("显示","Visible") : pbUiText("隐藏","Oculto")}`,
-      () => {
-        setSetting(LS_SHOW_KB_BTN, !getShowKeyboardBtn());
-        ensureButtons();
-        refreshMenu();
-      }
-    ));
     menuIds.push(GM_registerMenuCommand(
       `${printEnabled ? "✅" : "❌"} ${pbUiText("打印按钮","Botón de impresión")}: ${printEnabled ? pbUiText("显示","Visible") : pbUiText("隐藏","Oculto")}`,
       () => {
         setSetting(LS_SHOW_PRINT_BTN, !getShowPrintBtn());
-        ensureButtons();
+        ensurePrintButton();
         refreshMenu();
       }
     ));
@@ -1313,13 +1256,11 @@ const start = () => {
 
   function boot() {
     PBUI.subscribe(() => {
-        const keyboard=document.getElementById(BTN_ID),print=document.getElementById(PRINT_BTN_ID);
-        if(keyboard) keyboard.textContent=pbUiText("键盘","Teclado");
+        const print=document.getElementById(PRINT_BTN_ID);
         if(print) print.textContent=pbUiText("打印","Imprimir");
         refreshMenu();
     });
-    // 在 POS 加载/清理网站缓存之前，尽早迁移三个开关。
-    [LS_KEY, LS_SHOW_KB_BTN, LS_SHOW_PRINT_BTN].forEach(getSetting);
+    getSetting(LS_SHOW_PRINT_BTN);
     injectCSS();
     refreshMenu();
     let scheduled = false;
@@ -1328,20 +1269,12 @@ const start = () => {
       scheduled = true;
       requestAnimationFrame(() => {
         scheduled = false;
-        ensureButtons();
+        ensurePrintButton();
       });
     });
     // 观察稳定的页面容器，POS 根节点被替换后也会重新恢复。
     obs.observe(document.body, { childList: true, subtree: true });
-    ensureButtons();
-    document.addEventListener("keydown", async (ev) => {
-      if (ev.ctrlKey && ev.key === "`") {
-        ev.preventDefault();
-        toggleHidden();
-        return;
-      }
-
-    });
+    ensurePrintButton();
   }
 
   if (document.body && document.head) boot();

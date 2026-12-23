@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Códigos de caja y unidades por empaque
 // @name:en       POS · Box barcodes and pack quantities
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.24
+// @version      1.0.28
 // @description  扫描小盒条码并换算件数，维护小盒码对应表。
 // @author       Playbox
 // @run-at       document-start
@@ -56,7 +56,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-packaging")) return;
-document.documentElement?.setAttribute("data-pb-suite-packaging","1.0.24");
+document.documentElement?.setAttribute("data-pb-suite-packaging","1.0.28");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -384,7 +384,7 @@ const pbBarcodeCacheBackup = {"mappings": [{"id": "remote:16974368778592", "name
 (function () {
     "use strict";
 
-    const SCRIPT_VERSION = "1.0.24";
+    const SCRIPT_VERSION = "1.0.28";
     const DEBUG_ENABLED = false;
     const DEBUG_PREFIX = "PB盒码调试";
     const STORAGE_KEY = "pb_odoo_pos_box_barcode_mappings_v2";
@@ -3178,6 +3178,14 @@ function createBarcodeConfigTransaction(storage, keys) {
                 color: #0f172a; font-weight: 800;
                 box-shadow: 0 8px 24px rgba(15,23,42,.18); cursor: pointer;
             }
+            @media(max-width:640px) {
+                #pb-box-settings-btn,#pb-box-settings-fallback {
+                    display:inline-grid;place-items:center;align-self:center;box-sizing:border-box;
+                    width:36px;height:36px;flex:0 0 36px;min-width:36px;max-width:36px;padding:0!important;
+                }
+                :is(#pb-box-settings-btn,#pb-box-settings-fallback)>.pb-box-button-label {display:none}
+                :is(#pb-box-settings-btn,#pb-box-settings-fallback)::before {content:"📦";font-size:18px;line-height:1}
+            }
             #pb-box-modal {
                 position: fixed; inset: 0; z-index: 1000000;
                 display: flex; align-items: center; justify-content: center;
@@ -3406,12 +3414,25 @@ function createBarcodeConfigTransaction(storage, keys) {
         return t("📦 小盒码{0}", activeCount ? ` (${activeCount})` : "") + " · " + t(ready ? "扫码已就绪" : status === "retry" ? "扫码未连接" : "扫码连接中");
     }
 
+    function labelSettingsButton(button) {
+        const label = buttonLabel();
+        const description = t("设置小盒条码对应关系") + " · " + label;
+        const text = button.querySelector(".pb-box-button-label");
+        if (text.textContent !== label) text.textContent = label;
+        if (button.title !== description) {
+            button.title = description;
+            button.setAttribute("aria-label", description);
+        }
+    }
+
     function createSettingsButton(id, fallback = false) {
         const button = document.createElement("button");
         button.id = id;
         button.type = "button";
-        button.textContent = buttonLabel();
-        button.title = t("设置小盒条码对应关系");
+        const text = document.createElement("span");
+        text.className = "pb-box-button-label";
+        button.append(text);
+        labelSettingsButton(button);
         if (fallback) {
             button.id = "pb-box-settings-fallback";
         } else {
@@ -3563,11 +3584,7 @@ function createBarcodeConfigTransaction(storage, keys) {
     function updateSettingsButton() {
         for (const id of ["pb-box-settings-btn", "pb-box-settings-fallback"]) {
             const button = document.getElementById(id);
-            if (button) {
-                const label = buttonLabel();
-                if (button.textContent !== label) button.textContent = label;
-                button.title = t("设置小盒条码对应关系");
-            }
+            if (button) labelSettingsButton(button);
         }
     }
 
@@ -4146,7 +4163,7 @@ const window = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis.w
 (function () {
     'use strict';
     if (window.PBCartUnit) return;
-    const VERSION = "1.0.24";
+    const VERSION = "1.0.28";
     // Existing Playbox launchers use 2147483000; keep this dialog and its errors above that fixed layer.
     const LAYERS = { modal: 2147483200, message: 2147483210 };
     const LANGUAGE_KEY = 'pb-cart-unit-language:' + location.host;
@@ -4496,6 +4513,12 @@ const window = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis.w
     }
     function adaptMetadata(row, content, metadata, toolbar, stock) {
         const rowWidth = row.clientWidth;
+        if (matchMedia("(max-width:640px)").matches) {
+            if (row.dataset.pbUnitWide !== "0") row.dataset.pbUnitWide = "0";
+            if (layoutResize && !layoutRows.has(row)) { layoutRows.add(row); layoutResize.observe(row); }
+            metadataLayoutCache.delete(row);
+            return;
+        }
         if (!rowWidth) return; // Hidden cart: reconsider when its width becomes visible.
         const photoNode = [...row.children].find(item => item.classList.contains('pb-cart-product-image'));
         const signature = [rowWidth, photoNode?.offsetWidth || 0, toolbar.textContent, stock?.textContent || '', es()].join('\u001f');
@@ -4511,7 +4534,9 @@ const window = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis.w
             const imageStyle = getComputedStyle(photo);
             available -= photo.getBoundingClientRect().width + px(imageStyle.marginLeft) + px(imageStyle.marginRight) + 6;
         }
-        const items = [toolbar, ...Array.from(stock?.children || [])].filter(item => getComputedStyle(item).display !== 'none');
+        const badges = Array.from(stock?.children || []).flatMap(item =>
+            item.classList.contains('pb-warehouse-stock') ? Array.from(item.children) : [item]);
+        const items = [toolbar, ...badges].filter(item => getComputedStyle(item).display !== 'none');
         const needed = items.reduce((sum, item) => sum + inlineWidth(item), 0) + Math.max(0, items.length - 1) * 3;
         // Fit is calculated from the normal right column, independently of the current mode.
         // Keep a small rounding allowance so font/subpixel differences cannot alternate modes.
@@ -4551,15 +4576,20 @@ const window = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis.w
         const baseName = label(line.product_id.product_tmpl_id.uom_id);
         const unitName = data?.name || baseName;
         const factor = data?.factor || 1;
-        const text = unitLabel(unitName, factor !== 1) + ' · ' + number(line.qty / factor);
+        const displayUnit = unitLabel(unitName, factor !== 1);
+        const text = displayUnit + ' · ' + number(line.qty / factor);
         // Never write inventory-owned HTML/classes: its renderer compares innerHTML.
         // Mark only our wrapper, so its next stock refresh does not start a rewrite loop.
         const spec = stock?.firstElementChild;
-        const merged = spec?.tagName === 'SPAN' && !spec.querySelector('b') && matchingSpec(spec.textContent, unitName, factor) ? '1' : '0';
+        const fullSpec = spec?.querySelector('.pb-spec-long')?.textContent || spec?.textContent;
+        const merged = spec?.tagName === 'SPAN' && !spec.querySelector('b') && matchingSpec(fullSpec, unitName, factor) ? '1' : '0';
         if (metadata.dataset.specMerged !== merged) metadata.dataset.specMerged = merged;
+        const phoneSpec = spec?.querySelector('.pb-spec-mobile')?.textContent;
+        const phoneMerged = phoneSpec && matchingSpec(phoneSpec, displayUnit, factor) ? '1' : '0';
+        if (metadata.dataset.phoneSpecMerged !== phoneMerged) metadata.dataset.phoneSpecMerged = phoneMerged;
         const buttonLabel = toolbar.firstChild.querySelector('.pb-cart-unit-label');
         if (buttonLabel.textContent !== text || !buttonLabel.querySelector('.pb-cart-unit-count')) {
-            const name = element('span', unitLabel(unitName, factor !== 1)); name.className = 'pb-cart-unit-name';
+            const name = element('span', displayUnit); name.className = 'pb-cart-unit-name';
             const count = element('span', number(line.qty / factor)); count.className = 'pb-cart-unit-count';
             buttonLabel.replaceChildren(name, document.createTextNode(' · '), count);
         }
@@ -4745,6 +4775,19 @@ body:has(.pb-cart-unit-overlay) :is(#pos-img-overlay,#pb-cart-image-preview-over
 .pb-cart-unit-toolbar button:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
 .pb-cart-unit-overlay :focus-visible{outline:2px solid var(--pbcu-accent,#2563eb);outline-offset:2px}
 @media(pointer:coarse){.pb-cart-unit-toolbar .pb-cart-unit-trigger{min-height:44px;padding:8px 10px}.pb-cart-unit-toolbar>span{font-size:13px}}
+@media(max-width:640px){
+.product-screen .orderline.pb-cart-unit-full-row:not(.pb-inline-search-hidden):has(>.pb-cart-product-image):has(>.pb-cart-unit-full-content){display:grid!important;grid-template-columns:max-content minmax(0,1fr);column-gap:5px}
+.product-screen .orderline:has(>.pb-cart-product-image)>.pb-cart-unit-full-content{display:contents!important}
+.product-screen .orderline:has(>.pb-cart-product-image)>.pb-cart-unit-full-content>:not(.pb-cart-unit-meta){grid-column:2;min-width:0}
+.product-screen .orderline.pb-cart-unit-full-row>.pb-cart-product-image{grid-column:1;grid-row:1;width:40px!important;height:40px!important;min-width:40px!important;align-self:start!important;margin:3px 0 1px 6px!important}
+.product-screen .orderline:has(>.pb-cart-product-image)>.pb-cart-unit-full-content>.pb-cart-unit-meta{grid-column:1/-1;margin:2px 6px 4px}
+.pb-cart-unit-meta{flex-wrap:nowrap;gap:3px;align-items:center}
+.pb-cart-unit-toolbar{flex:none;gap:2px}
+.pb-cart-unit-toolbar .pb-cart-unit-trigger{min-height:21px;padding:1px 5px;font-size:12px;white-space:nowrap}
+.pb-cart-unit-toolbar>span{display:none}
+.pb-cart-unit-meta[data-phone-spec-merged="0"]>.pos-mini-stock-display>span.pb-has-case:first-child{display:inline-flex!important}
+.pb-cart-unit-meta[data-phone-spec-merged="1"]>.pos-mini-stock-display>span.pb-has-case:first-child{display:none!important}
+}
 @media(max-width:480px){.pb-cart-unit-overlay section{padding:16px}.pb-cart-unit-overlay h2{font-size:18px}.pb-cart-unit-actions>button{flex:1}.pb-cart-unit-summary strong{font-size:19px}}
 `;
         document.head.append(style);

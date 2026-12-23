@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Carrito por grupos y existencias
 // @name:en       POS · Grouped cart and product stock
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.20
+// @version      1.0.25
 // @description  分组查看购物车里的商品、单位和库存。
 // @author       Playbox
 // @run-at       document-start
@@ -50,7 +50,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-cart")) return;
-document.documentElement?.setAttribute("data-pb-suite-cart","1.0.20");
+document.documentElement?.setAttribute("data-pb-suite-cart","1.0.25");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -264,6 +264,30 @@ const start = () => {
                 top: 0 !important;
                 z-index: 50 !important;
                 transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease !important;
+            }
+            .pb-mobile-search-toggle,.pb-spec-mobile {display:none}
+            .pb-warehouse-stock {display:contents}
+            @media (max-width:640px) {
+                .pb-inline-order-search {padding:2px 5px!important;gap:4px!important;margin:3px 6px!important}
+                .pb-mobile-search-toggle {position:relative;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:6px;color:#18202b;padding:0;width:36px;height:36px;align-self:center;flex:none}
+                .pb-mobile-search-toggle::before {content:"";box-sizing:content-box;width:12px;height:12px;border:2px solid currentColor;border-radius:50%;transform:translate(-2px,-2px)}
+                .pb-mobile-search-toggle::after {content:"";position:absolute;width:8px;height:2px;left:21px;top:24px;background:currentColor;transform:rotate(45deg);border-radius:2px}
+                .pb-mobile-search-toggle[aria-expanded="true"] {background:#edf3fd;color:#24569a}
+                .status-buttons:has(.pb-mobile-search-toggle) #pb-box-settings-btn {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+                .pb-inline-order-search:not([data-open="1"]),
+                .pb-inline-order-search[data-phone-docked="1"]>.pb-mobile-search-toggle,
+                .pb-inline-order-search:not([data-open="1"])>:not(.pb-mobile-search-toggle),
+                .pb-inline-order-search .pb-inline-search-icon,.pb-inline-order-search .pb-inline-search-count {display:none!important}
+                .pb-inline-order-search[data-open="1"] .pb-cart-preview-size {width:min(32vw,135px)!important;min-width:0!important}
+                .pb-inline-order-search[data-open="1"] input {font-size:16px!important}
+                .pb-spec-long,.pos-mini-stock-display>.pb-spec-long {display:none!important}
+                .pb-spec-mobile {display:inline}
+                .orderline .pos-mini-stock-display {display:flex!important;min-width:0;max-width:100%;width:100%;flex-wrap:nowrap!important;gap:3px;align-items:center;overflow:hidden;margin:0}
+                .orderline .pb-cart-unit-meta>.pos-mini-stock-display {display:flex!important;flex:1 1 0;width:auto}
+                .pos-mini-stock-display > span {flex:none;white-space:nowrap}
+                .pb-warehouse-stock {display:flex;align-items:center;gap:3px;min-width:0;flex:1 1 0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+                .pb-warehouse-stock::-webkit-scrollbar {display:none}
+                .pb-warehouse-stock > span {flex:none;white-space:nowrap}
             }
             .pb-inline-order-search:focus-within {
                 background: #ffffff !important;
@@ -1471,6 +1495,7 @@ const start = () => {
         function scrollNow() {
             if (
                 pbCartScrollRequests.get(container) !== requestId ||
+                (phoneCart.matches && document.activeElement?.matches(".pb-inline-order-search input")) ||
                 !document.body.contains(target) ||
                 !pbIsSearchVisible(target) ||
                 typeof target.scrollIntoView !== "function"
@@ -1744,6 +1769,41 @@ const start = () => {
         });
     }
 
+    const phoneCart = matchMedia("(max-width:640px)");
+    let headerSearchToggle;
+    function syncHeaderSearch() {
+        const bars = Array.from(document.querySelectorAll(".pb-inline-order-search"));
+        const bar = phoneCart.matches && bars.find(item => {
+            const cart = item.nextElementSibling;
+            return cart?.matches(".order-container") && cart.getClientRects().length && cart.querySelector(".orderline");
+        });
+        const header = bar && (Array.from(document.querySelectorAll(".status-buttons")).find(el => el.getClientRects().length) ||
+            bar.closest(".leftpane")?.querySelector(".actionpad .mobile-more-button")?.parentElement);
+        for (const item of bars) {
+            if (item === bar && header) {
+                if (!item.dataset.phoneDocked) item.dataset.phoneDocked = "1";
+            } else if (item.dataset.phoneDocked) delete item.dataset.phoneDocked;
+        }
+        if (!header) { headerSearchToggle?.remove(); return; }
+        if (!headerSearchToggle) {
+            headerSearchToggle = document.createElement("button");
+            headerSearchToggle.type = "button";
+            headerSearchToggle.className = "pb-mobile-search-toggle";
+            headerSearchToggle.addEventListener("click", event => {
+                event.stopPropagation();
+                const target = document.getElementById(headerSearchToggle.getAttribute("aria-controls"));
+                target?.querySelector(".pb-mobile-search-toggle")?.click();
+            });
+        }
+        headerSearchToggle.setAttribute("aria-controls",bar.id);
+        headerSearchToggle.setAttribute("aria-expanded",String(bar.dataset.open === "1"));
+        headerSearchToggle.setAttribute("aria-label",pbUiText("搜索商品","Buscar producto"));
+        const box = header.querySelector("#pb-box-settings-btn");
+        if (box && box.nextElementSibling !== headerSearchToggle) box.after(headerSearchToggle);
+        else if (headerSearchToggle.parentNode !== header) header.append(headerSearchToggle);
+    }
+    phoneCart.addEventListener("change",syncHeaderSearch);
+
     function pbCreateSearchBarForContainer(container) {
         if (!container || !container.parentNode) return;
         if (!container.querySelector(".orderline")) return;
@@ -1759,7 +1819,9 @@ const start = () => {
 
         if (!existingBar) {
             var bar = document.createElement("div");
+            bar.id = searchId + "-bar";
             bar.className = "pb-inline-order-search";
+            bar.dataset.open = "0";
             bar.setAttribute("data-target-container", searchId);
 
             bar.innerHTML =
@@ -1768,11 +1830,32 @@ const start = () => {
                 '<span class="pb-inline-search-count">0 prod.</span>' +
                 '<button type="button" class="pb-inline-search-clear" title="' + pbUiText("清除搜索","Limpiar búsqueda") + '">×</button>';
 
+            const toggle = document.createElement("button");
+            toggle.type = "button";
+            toggle.className = "pb-mobile-search-toggle";
+            toggle.setAttribute("aria-controls",bar.id);
+            toggle.setAttribute("aria-label", pbUiText("搜索商品","Buscar producto"));
+            toggle.setAttribute("aria-expanded","false");
+            bar.prepend(toggle);
             container.parentNode.insertBefore(bar, container);
 
             var input = bar.querySelector("input");
+            input.enterKeyHint = "done";
             var clearBtn = bar.querySelector(".pb-inline-search-clear");
             var countEl = bar.querySelector(".pb-inline-search-count");
+            function setSearchOpen(open) {
+                bar.dataset.open = open ? "1" : "0";
+                toggle.setAttribute("aria-expanded", String(open));
+                if (headerSearchToggle?.getAttribute("aria-controls") === bar.id) headerSearchToggle.setAttribute("aria-expanded",String(open));
+                if (open) return;
+                input.value = "";
+                pbApplySearch(container, input, countEl);
+                pbReleaseInlineSearchFocus(bar);
+            }
+            toggle.addEventListener("click", e => {
+                e.stopPropagation();
+                setSearchOpen(bar.dataset.open !== "1");
+            });
             pbEnsureCartPreviewSizeSelect(bar);
             pbEnsureTypeGroupingToggle(bar);
 
@@ -1803,6 +1886,11 @@ const start = () => {
 
                 // ESC：清空搜索
                 if (e.key === "Escape" || e.key === "Esc") {
+                    if (matchMedia("(max-width:640px)").matches) {
+                        setSearchOpen(false);
+                        e.preventDefault();
+                        return false;
+                    }
                     input.value = "";
                     pbApplySearch(container, input, countEl);
                     pbReleaseInlineSearchFocus(bar);
@@ -1812,6 +1900,12 @@ const start = () => {
 
                 // Enter：跳到第一个匹配商品
                 if (e.key === "Enter") {
+                    if (e.isComposing || e.keyCode === 229) return;
+                    if (phoneCart.matches) {
+                        e.preventDefault();
+                        pbReleaseInlineSearchFocus(bar);
+                        return;
+                    }
                     var firstHit = pbGetFirstVisualSearchHit(container);
 
                     if (firstHit) {
@@ -1855,7 +1949,7 @@ const start = () => {
             var targetId = bar.getAttribute("data-target-container");
             var container = document.querySelector('.order-container[data-pb-inline-search-id="' + targetId + '"]');
 
-            if (!container || !document.body.contains(container)) {
+            if (!container?.querySelector(".orderline")) {
                 bar.remove();
             }
         });
@@ -1873,6 +1967,7 @@ const start = () => {
         });
 
         pbCleanOrphanBars();
+        syncHeaderSearch();
     }
 
     function pbNodeHasCartStructure(node) {
@@ -1880,14 +1975,14 @@ const start = () => {
 
         if (
             typeof node.matches === "function" &&
-            node.matches(".orderline, .order-container")
+            node.matches(".orderline, .order-container, .status-buttons, #pb-box-settings-btn, .mobile-more-button")
         ) {
             return true;
         }
 
         return Boolean(
             typeof node.querySelector === "function" &&
-            node.querySelector(".orderline, .order-container")
+            node.querySelector(".orderline, .order-container, .status-buttons, #pb-box-settings-btn, .mobile-more-button")
         );
     }
 
@@ -1983,6 +2078,7 @@ const start = () => {
                                  !document.querySelector('.pb-inline-order-search[data-target-container="' + container.dataset.pbInlineSearchId + '"]'));
                         });
                         if (missingBar) pbScheduleCartRefresh();
+                        else if (phoneCart.matches) syncHeaderSearch();
                     } catch (e) {
                         console.warn("[PB Inline Search] Falló la ejecución; se omitió:", e);
                     }
@@ -2003,12 +2099,16 @@ const start = () => {
         }
 
         if ((e.ctrlKey || e.metaKey) && key === "f") {
-            var input = document.querySelector(".pb-inline-order-search input");
+            const docked = headerSearchToggle?.isConnected && document.getElementById(headerSearchToggle.getAttribute("aria-controls"));
+            var visibleBar = docked || Array.from(document.querySelectorAll(".pb-inline-order-search")).find(bar => bar.getClientRects().length || (phoneCart.matches && bar.nextElementSibling?.getClientRects().length));
+            var input = visibleBar?.querySelector("input");
 
             if (input) {
                 e.preventDefault();
                 e.stopPropagation();
-                input.focus();
+                const bar = input.closest(".pb-inline-order-search");
+                if (matchMedia("(max-width:640px)").matches && bar.dataset.open !== "1") bar.querySelector(".pb-mobile-search-toggle").click();
+                input.focus({preventScroll:true});
                 input.select();
                 return false;
             }
@@ -2037,6 +2137,7 @@ const start = () => {
     PBUI.subscribe(() => {
         document.querySelectorAll(".pb-inline-order-search").forEach(bar => {
             const input=bar.querySelector("input"),clear=bar.querySelector(".pb-inline-search-clear");
+            bar.querySelector(".pb-mobile-search-toggle")?.setAttribute("aria-label",pbUiText("搜索商品","Buscar producto"));
             if(input) input.placeholder=pbUiText("搜索商品 / SKU / 颜色","Buscar producto / SKU / color");
             if(clear) clear.title=pbUiText("清除搜索","Limpiar búsqueda");
             const select=bar.querySelector(".pb-cart-preview-size");
@@ -2297,6 +2398,18 @@ const start = () => {
         } catch(e) { specRpcCache[pid] = ""; return ""; }
     }
 
+    const stockMarkup = new WeakMap();
+
+    function mobileCaseSpec(text) {
+        const sizes = new Set();
+        for (const part of String(text).split(/\s*\/\s*/)) {
+            const match = part.match(/(?:\bcajas?\b|\bcart[oó]n\b|箱)\s*[:：x×(（-]?\s*(\d+(?:[.,]\d+)?)/i)
+                || part.match(/(\d+(?:[.,]\d+)?)\s*(?:pzas?\.?\s*(?:por|\/)\s*)?(?:cajas?|箱)\s*$/i);
+            if (match) sizes.add(match[1]);
+        }
+        return sizes.size ? "CAJA " + [...sizes].join(" / ") : "";
+    }
+
     function renderCartBadges(mainColEl, stockDict, specText) {
         // The unit module creates the final shared metadata row before stock
         // requests finish. Render there immediately so the badge is never
@@ -2314,17 +2427,26 @@ const start = () => {
         var html = "";
         if (specText) {
             var specStyle = "color: #2563EB !important; font-size: 11.5px !important; font-family: -apple-system, BlinkMacSystemFont, sans-serif !important; padding: 1px 6px; border: 1px solid #2563EB44; border-radius: 4px; background: #2563EB14; display: inline-flex; align-items: center; font-weight: normal;";
-            html += '<span style="' + specStyle + '">' + specText + '</span>';
+            const short = mobileCaseSpec(specText);
+            const escaped = String(specText).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+            html += '<span class="' + (short ? 'pb-has-case' : 'pb-spec-long') + '" style="' + specStyle + '"><span class="pb-spec-long">' + escaped + '</span><span class="pb-spec-mobile">' + short + '</span></span>';
         }
+        let warehouses = "";
         CART_TARGET_LIST.forEach(function(code) {
             var qty = (stockDict[code] !== undefined) ? Math.round(stockDict[code]) : 0;
             if (qty === 0) return;
             var color = FULL_COLOR_MAP[code] || "#7F8C8D";
             var boxStyle = "color: " + color + " !important; font-size: 12px !important; font-family: -apple-system, BlinkMacSystemFont, sans-serif !important; padding: 1px 6px; border: 1px solid " + color + "44; border-radius: 4px; background: " + color + "14; display: inline-flex; align-items: baseline; letter-spacing: 0.2px;";
             var numStyle = "font-weight: normal !important; margin-left: 3px; font-size: 12.5px !important; font-family: 'SF Pro Display', -apple-system, BlinkMacSystemFont, sans-serif !important; letter-spacing: 1px;";
-            html += '<span style="' + boxStyle + '">' + code + ':<b style="' + numStyle + '">' + qty + '</b></span>';
+            warehouses += '<span style="' + boxStyle + '">' + code + ':<b style="' + numStyle + '">' + qty + '</b></span>';
         });
-        if (container.innerHTML !== html) container.innerHTML = html;
+        if (warehouses) html += '<div class="pb-warehouse-stock">' + warehouses + '</div>';
+        if (stockMarkup.get(container) === html) return;
+        stockMarkup.set(container,html);
+        const offset = container.querySelector(".pb-warehouse-stock")?.scrollLeft || 0;
+        container.innerHTML = html;
+        const strip = container.querySelector(".pb-warehouse-stock");
+        if (strip && offset) strip.scrollLeft = offset;
     }
 
     var globalPidMap = {}; var fetchingPidLocks = {};

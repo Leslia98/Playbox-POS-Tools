@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Atajos para pedidos y cobros
 // @name:en       POS · Order and payment shortcuts
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.24
+// @version      1.0.29
 // @description  使用方向键切单、切换数量与价格，使用回车验证付款。
 // @author       Playbox
 // @run-at       document-start
@@ -58,7 +58,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-ui")) return;
-document.documentElement?.setAttribute("data-pb-suite-ui","1.0.24");
+document.documentElement?.setAttribute("data-pb-suite-ui","1.0.29");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -818,7 +818,8 @@ const start = () => {
         const quantity = mode === "quantity";
         const selector = quantity ? "button.numpad-qty" : "button.numpad-price";
         const button = Array.from(document.querySelectorAll(".product-screen " + selector))
-            .find(node => node.getClientRects().length && usableButton(node));
+            .find(node => usableButton(node) && (node.getClientRects().length ||
+                (node.closest?.('.pb-numpad-hidden,[data-pb-keypad-hidden="true"]') && node.closest('.leftpane')?.getClientRects().length)));
         if (!button) return false;
         // Clicking an already active mode would reset Odoo's pending number input.
         if (!button.classList.contains("active")) button.click();

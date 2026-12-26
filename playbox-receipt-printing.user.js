@@ -7,7 +7,7 @@
 // @name:es-MX    Caja · Impresión de tickets y confirmaciones
 // @name:en       POS · Receipts and confirmation printing
 // @namespace    https://playboxelectronics1.odoo.com/playbox-suite
-// @version      1.0.22
+// @version      1.0.23
 // @description  排版和打印收款小票、确认单。
 // @author       Playbox
 // @run-at       document-start
@@ -55,7 +55,7 @@ else startWhenOdooReady();
 
 function startPlayboxScript() {
 if (document.documentElement?.hasAttribute("data-pb-suite-receipt")) return;
-document.documentElement?.setAttribute("data-pb-suite-receipt","1.0.22");
+document.documentElement?.setAttribute("data-pb-suite-receipt","1.0.23");
 
 const PBLanguage = (function(){const module={exports:{}};
 /* 只同步语言偏好。业务数据不通过此接口共享或迁移。 */
@@ -935,6 +935,9 @@ RFC: CPE220905HY7`
         }
     });
 
+    // A partial payment has no native change row. Compare the printed amounts in cents.
+    const remainingCents = Math.round(totalAmount * 100) - Math.round(payTotal * 100);
+    const showDue = totalAmount > 0 && payTotal > 0 && remainingCents > 0;
     const nativeChange = r.querySelector(".receipt-change .pos-receipt-right-align");
     const change = nativeChange ? parseAmount(nativeChange.textContent) :
       r.querySelector(".receipt-total") ? 0 : payTotal - totalAmount;
@@ -964,7 +967,7 @@ RFC: CPE220905HY7`
                     Recibe: ${money(payTotal)}
                 </div>
                 <div class="pb-footer-row" style="white-space:nowrap;">
-                    Cambio: ${money(change)}
+                    ${showDue ? "Falta: " + money(remainingCents / 100) : "Cambio: " + money(change)}
                 </div>
             </div>
 

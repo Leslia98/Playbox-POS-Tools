@@ -7,7 +7,7 @@
 // @name:es-MX    Resurtido · Faltantes y almacenes de origen
 // @name:en       Replenishment · Shortages and sources
 // @namespace    playbox.odoo.replenishment
-// @version      0.1.32
+// @version      0.1.33
 // @description  按门店缺货和货源优先级查看补货建议。
 // @match        https://*/pos/ui*
 // @match        https://*/odoo*
@@ -136,8 +136,7 @@ const Core=(()=>{const module={exports:{}};
         if(local.length!==1||remote.length!==1)return null;
         return {local:local[0].id,remote:remote[0].id};
     }
-    function alerts(index,products,warehouses,stocks,units,limits=new Map()){
-        const route=route27(warehouses);
+    function alerts(index,products,warehouses,stocks,units,{limits=new Map(),route=null}={}){
         const out=[];
         for(const productId of watched(index)){
             const rule=index.get(productId),product=products.get(productId);
@@ -157,7 +156,7 @@ const Core=(()=>{const module={exports:{}};
                 const remoteLow=total+1e-7<limit;
                 if(!low&&!remoteLow)continue;
                 pool={...route,total,limit,localAvailable:local.available,low,remoteLow};
-                // Only the BP31 -> HR27 route uses combined stock. Never sum sources as supply.
+                // Only the selected remote source uses combined stock. Never sum sources as supply.
                 sources=sources.filter(s=>s.warehouseId===route.remote?remoteLow:low);
             }
             out.push({productId,product,rule,current,carton,pool,sources,status:sources.some(s=>s.available>0)?'available':'no-source'});
@@ -922,7 +921,7 @@ function mountWindowSize(panel, header) {
         return controls;
     }
 
-    const VERSION='0.1.32',PAGE=typeof unsafeWindow==='undefined'?window:unsafeWindow;
+    const VERSION='0.1.33',PAGE=typeof unsafeWindow==='undefined'?window:unsafeWindow;
     if(PAGE.PBReplenishment)return;
     const prefKey='pb-replenishment:display:v1',languageKey='pb-suite:language:v1';
     const targetKey='pb-replenishment:target:v1';let targetPrefs={},scopeEpoch=0,warehouseEditor=null;
@@ -979,7 +978,7 @@ function mountWindowSize(panel, header) {
                 targetId=validOverride?override:posContext.warehouseId;posContext={...posContext,manual:validOverride,invalidOverride:Boolean(override&&!validOverride)};
             }
             const next=new Service({rpc:scopedRpc,companyId,uid,assertScope:assert,targetId});await next.init();
-            assert();next.readPool=()=>readPool(next);next.posContext=posContext;service=next;schemaMissing=false;prefs.lastCompanyId=companyId;return service;
+            assert();next.readPool=()=>poolConfig(next);next.posContext=posContext;service=next;schemaMissing=false;prefs.lastCompanyId=companyId;return service;
         })().catch(error=>{if(error.code==='RPL_SCHEMA_MISSING')schemaMissing=true;throw error;}).finally(()=>{booting=null;});return booting;
     }
     const style=document.createElement('style');style.id='pb-rpl-style';style.textContent=`
@@ -1118,9 +1117,9 @@ function mountWindowSize(panel, header) {
     let channel;try{channel=new BroadcastChannel('pb-replenishment:v1:'+location.origin);}catch(_){}
     const stamp=()=>`${uid}:${companyId}:${service?.warehouseId||0}:${service?.sourceStamp||''}`;
     channel?.addEventListener('message',event=>{
-        const m=event.data;if(!service||m?.scope!==stamp()||disposed)return;if(m.type==='snapshot'&&m.schema!==5)return;
+        const m=event.data;if(!service||m?.scope!==stamp()||disposed)return;if(m.type==='snapshot'&&m.schema!==6)return;
         if(m.type==='snapshot'&&!fetchingSnapshot&&!service.saving&&!error&&Core.newerSnapshot(m.data,snapshot,configInvalidatedAt,Date.now())){try{Core.ruleIndex(m.data.index.map(x=>x[1]),companyId,service.warehouseId);if(!Array.isArray(m.data.rows))return;snapshot=m.data;copyFallbackText='';resetIncoming();stale=false;updateBadge();if(dialog?.open&&page==='alerts')render();loadIncoming();}catch(_){}}
-        if(m.type==='request'&&snapshot&&!stale&&snapshot.at>Date.now()-60000)channel.postMessage({type:'snapshot',schema:5,scope:stamp(),data:snapshot});
+        if(m.type==='request'&&snapshot&&!stale&&snapshot.at>Date.now()-60000)channel.postMessage({type:'snapshot',schema:6,scope:stamp(),data:snapshot});
         if(m.type==='config-changed'){configEpoch++;configInvalidatedAt=Date.now();stale=true;lastAuto=0;updateBadge();if(enabled()&&!document.hidden)refresh(false).catch(()=>{});}
     });
     async function refresh(force=false){
@@ -1129,7 +1128,7 @@ function mountWindowSize(panel, header) {
         refreshing=(async()=>{
             try{
                 await boot();if(loadLocalDraft())force=true;channel?.postMessage({type:'request',scope:stamp()});
-                const run=async()=>{await new Promise(r=>setTimeout(r,35));if(!force&&snapshot&&!stale&&snapshot.at>Date.now()-60000)return;fetchingSnapshot=true;const epoch=configEpoch;try{const result=await service.snapshot();scopeOK();if(epoch!==configEpoch)throw Error('核对期间门槛刚被修改，请刷新 / Umbrales modificados durante la consulta; actualice.');snapshot=result;copyFallbackText='';resetIncoming();stale=false;error='';channel?.postMessage({type:'snapshot',schema:5,scope:stamp(),data:snapshot});}finally{fetchingSnapshot=false;}};
+                const run=async()=>{await new Promise(r=>setTimeout(r,35));if(!force&&snapshot&&!stale&&snapshot.at>Date.now()-60000)return;fetchingSnapshot=true;const epoch=configEpoch;try{const result=await service.snapshot();scopeOK();if(epoch!==configEpoch)throw Error('核对期间门槛刚被修改，请刷新 / Umbrales modificados durante la consulta; actualice.');snapshot=result;copyFallbackText='';resetIncoming();stale=false;error='';channel?.postMessage({type:'snapshot',schema:6,scope:stamp(),data:snapshot});}finally{fetchingSnapshot=false;}};
                 if(navigator.locks?.request)await navigator.locks.request('pb-replenishment:refresh:'+location.origin+':'+stamp(),{mode:'exclusive'},run);else await run();
                 updateBadge();if(dialog?.open&&page==='alerts')render();await loadIncoming();
             }catch(e){error=e.message;stale=true;updateBadge();if(dialog?.open&&page==='alerts')render();throw e;}
@@ -1248,11 +1247,11 @@ function mountWindowSize(panel, header) {
                 const source=el('td'),sourceNotes=new Map();for(const s of row.sources.filter(s=>s.available>0&&(!sourceForRow(row)||s.warehouseId===sourceForRow(row)))){const note=el('span');sourceNotes.set(s.warehouseId,note);source.append(el('span',{class:'pb-rpl-source'},`${s.label} · ${number(s.available)} ${t('件','pzas')}`,note));}
                 const combined=row.pool?.remoteLow&&sourceNotes.has(row.pool.remote);
                 if(combined)
-                    source.append(el('div',{class:'pb-rpl-muted'},`HR27 ${number(row.current.available)} + BP27 ${number(row.pool.localAvailable)} < ${number(row.pool.limit)} · BP31 → HR27`));
+                    source.append(el('div',{class:'pb-rpl-muted'},`${row.pool.targetLabel} ${number(row.current.available)} + ${row.pool.localLabel} ${number(row.pool.localAvailable)} < ${number(row.pool.limit)} · ${row.pool.remoteLabel} → ${row.pool.targetLabel}`));
                 const receiptButton=incomingButton(row);if(receiptButton)source.append(el('div',{},receiptButton));
                 const hint=el('div'),quantity=renderQuantity(row,hint,sourceNotes);
                 const tr=el('tr',{class:'pb-rpl-alert-variant','data-product-id':String(row.productId),'data-model':model.key},el('td',{},check));
-                tr.append(el('td',{},productThumb(row.product),el('strong',{title:row.product.display_name||row.product.name},row.product.default_code||'#'+row.productId),el('div',{class:'pb-rpl-muted pb-rpl-product-name',title:row.product.display_name||row.product.name},row.product.name),followupInfo(row.rule)),el('td',{class:'pb-rpl-num pb-rpl-low',title:t(`在手 ${row.current.onHand}，已预留 ${row.current.reserved}`,`Existencias ${row.current.onHand}; reservado ${row.current.reserved}`)},number(row.current.available),combined?el('div',{class:'pb-rpl-muted',title:'HR27 + BP27'},t('合计 ','Suma ')+number(row.pool.total)):null),el('td',{class:'pb-rpl-num'},number(row.rule.x_pb_min_pieces),combined?el('div',{class:'pb-rpl-muted'},t('合计 ','Suma ')+number(row.pool.limit)):null),source,el('td',{class:'pb-rpl-copy-cell'},quantity,hint));tbody.append(tr);
+                tr.append(el('td',{},productThumb(row.product),el('strong',{title:row.product.display_name||row.product.name},row.product.default_code||'#'+row.productId),el('div',{class:'pb-rpl-muted pb-rpl-product-name',title:row.product.display_name||row.product.name},row.product.name),followupInfo(row.rule)),el('td',{class:'pb-rpl-num pb-rpl-low',title:t(`在手 ${row.current.onHand}，已预留 ${row.current.reserved}`,`Existencias ${row.current.onHand}; reservado ${row.current.reserved}`)},number(row.current.available),combined?el('div',{class:'pb-rpl-muted',title:row.pool.targetLabel+' + '+row.pool.localLabel},t('合计 ','Suma ')+number(row.pool.total)):null),el('td',{class:'pb-rpl-num'},number(row.rule.x_pb_min_pieces),combined?el('div',{class:'pb-rpl-muted'},t('合计 ','Suma ')+number(row.pool.limit)):null),source,el('td',{class:'pb-rpl-copy-cell'},quantity,hint));tbody.append(tr);
             }}}}table.append(tbody);body.append(table);
         }else body.append(el('div',{class:'pb-rpl-empty'},stale||error?t('当前数据未核实，请刷新。','Datos sin verificar; actualice.'):receiptFilter!=='all'&&!incomingReady?t('待收货尚未核实，暂不判断是否有待收货。','Recepciones sin verificar; no se puede determinar este filtro.'):alertQuery.trim()?t('当前筛选下没有匹配商品，可清空搜索。','No hay coincidencias con estos filtros; limpie la búsqueda.'):Core.watched(new Map(snapshot.index)).length?t('此状态下暂无需要补货的商品。','No hay productos para reponer en este estado.'):t('尚未选择监控商品，请到“商品与门槛”批量设置。','Seleccione productos y umbrales para iniciar.')));
         renderIncomingDetail();
@@ -1313,13 +1312,56 @@ function mountWindowSize(panel, header) {
         releaseLocalDraft();scopeEpoch++;service=null;snapshot=null;editor=null;backupPreview=null;alertFilter='pending';sourceFilter=0;receiptFilter='all';alertQuery='';alertComposing=false;resetIncoming();warehouseEditor=null;stale=true;error='';alertSelection=null;knownAlertIds.clear();copyDrafts.clear();copyFallbackText='';configEpoch++;configInvalidatedAt=Date.now();lastAuto=0;
         await boot();await warehouseSettings();updateBadge();
     }
+    function poolControls(e){
+        const svc=service,initial=localStorage.getItem(poolRouteKey(svc)),choice=poolChoice(svc);
+        const sources=svc.warehouses.slice(1),target=svc.warehouses[0].label;
+        const busy=e.busy||svc.saving;
+        const enabled=el('input',{type:'checkbox',id:'pb-rpl-pool-on',checked:choice.enabled,disabled:busy,onChange:update});
+        function select(key,title){
+            const field=el('select',{id:'pb-rpl-pool-'+key,'aria-label':title,onChange:update},
+                el('option',{value:'0'},t('请选择','Elegir')),sources.map(w=>el('option',{value:String(w.id)},w.label)));
+            field.value=String(sources.some(w=>w.id===choice[key])?choice[key]:0);
+            return field;
+        }
+        const localText=t('合计仓库','Sumar existencias de'),remoteText=t('供货仓库','Surtir desde');
+        const local=select('local',localText),remote=select('remote',remoteText);
+        const state=()=>({enabled:enabled.checked,local:Number(local.value),remote:Number(remote.value)});
+        const preview=el('div',{class:'pb-rpl-muted',role:'status'});
+        const save=button(t('保存合计设置','Guardar combinación'),()=>{
+            try{
+                svc.assertScope();
+                if(service!==svc||e!==warehouseEditor||e.busy||svc.saving)return;
+                const data=state(),key=poolRouteKey(svc);
+                if(data.enabled&&!poolRoute(svc,data))return update();
+                if(initial!==localStorage.getItem(key))throw Error(t('设置已变化，请重新打开仓库设置。','Vuelva a abrir los ajustes de almacenes.'));
+                const raw=JSON.stringify(data);
+                localStorage.setItem(key,raw);
+                if(localStorage.getItem(key)!==raw)throw Error(t('未能保存合计设置。','No se pudo guardar la combinación.'));
+                invalidatePool();render();
+                setStatus(t('合计设置已保存在本浏览器。','Combinación guardada en este navegador.'));
+            }catch(err){setStatus(err.message,true);}
+        },{id:'pb-rpl-pool-apply',class:'pb-rpl-primary'});
+        function update(){
+            const route=poolRoute(svc,state()),on=enabled.checked;
+            local.disabled=remote.disabled=busy||!on;
+            save.disabled=busy||(on&&!route);
+            preview.textContent=!on?t('按门店自身可用库存提醒，保留已设置的合计门槛。','Se usa solo la tienda. Se conservan los umbrales combinados.'):
+                !route?t('请先保存至少两个货源，再选择两个不同的仓库。未配齐时按单店库存提醒。','Guarde al menos dos orígenes y elija dos distintos. Sin ambos, solo se considera la tienda.'):
+                t(`${target} 缺货时从 ${route.localLabel} 补货。以上两仓合计低于门槛时，${route.remoteLabel} → ${target}。`,
+                  `Si falta en ${target}, reponer desde ${route.localLabel}. Si la suma es inferior al umbral, ${route.remoteLabel} → ${target}.`);
+        }
+        update();
+        return el('section',{class:'pb-rpl-help'},el('div',{class:'pb-rpl-form'},
+            el('label',{},enabled,el('strong',{},t('合计库存提醒','Aviso combinado'))),
+            el('label',{},localText,local),el('label',{},remoteText,remote),save),
+            preview,el('small',{class:'pb-rpl-muted'},t('仅本浏览器 · 在“商品与门槛”中设置合计门槛，未设时沿用门店门槛。','Solo este navegador · Configure el umbral combinado en Productos. Por defecto se usa el de la tienda.')));
+    }
     function renderWarehouseBody(){
         if(!service||!warehouseEditor){body.append(el('div',{class:'pb-rpl-empty'},t('正在读取仓库设置…','Leyendo almacenes…')));return;}
         const e=warehouseEditor;
-        body.append(el('div',{class:'pb-rpl-help'},t('选门店，再勾选有货时可向它补货的仓库。货源和门槛按门店共享；切换门店不会复制或删除原门槛。','Elija tienda y orígenes. Los orígenes y umbrales se comparten por tienda; cambiar de tienda conserva sus reglas.')));
+        body.append(el('div',{class:'pb-rpl-help'},t('选门店，再勾选有货时可向它补货的仓库。货源和单店门槛按门店共享；切换门店不会复制或删除原门槛。','Elija tienda y orígenes. Los orígenes y umbrales individuales se comparten por tienda; cambiar de tienda conserva sus reglas.')));
         const target=el('select',{'aria-label':t('提醒门店','Tienda destino'),disabled:e.busy||service.saving,onChange:event=>switchWarehouse(Number(event.target.value)).catch(x=>{render();setStatus(x.message,true);})},...service.availableWarehouses.filter(w=>Core.id(w.company_id)===companyId&&Core.id(w.lot_stock_id)).map(w=>el('option',{value:String(w.id)},`${w.code} · ${w.name}`)));target.value=String(service.warehouseId);
         body.append(el('div',{class:'pb-rpl-form'},el('label',{},t('提醒门店','Tienda destino')),target));
-        if(service.warehouses[0]?.code==='HR27')body.append(el('div',{class:'pb-rpl-help'},t('同时勾选 BP27 和 BP31（BG31P）并保存，即按合计可用库存从 BP31 向 HR27 补货。合计门槛在“商品与门槛”中设置，默认沿用 HR27。','Seleccione BP27 y BP31 (BG31P) y guarde para reponer HR27 desde BP31 según el disponible combinado. Configure el umbral en Productos. Por defecto se usa HR27.')));
         if(surface()==='pos'){
             const context=service.posContext,automatic=service.availableWarehouses.find(w=>w.id===context?.warehouseId),label=automatic?`${automatic.code} · ${automatic.name}`:String(context?.warehouseId||'?');
             body.append(el('div',{class:'pb-rpl-help'},
@@ -1334,6 +1376,7 @@ function mountWindowSize(panel, header) {
             try{const result=await service.saveWarehouseSources([...e.selected],e.expected);e.expected=service.sourceStamp;e.priority=[...sourcePriority()];if(result.changed){snapshot=null;stale=true;configEpoch++;configInvalidatedAt=Date.now();lastAuto=0;channel?.postMessage({type:'config-changed',scope:oldScope});updateBadge();}setStatus(t(result.changed?'货源已保存，所有电脑共用。':'货源与当前设置一致，无需修改。',result.changed?'Orígenes guardados y compartidos.':'Los orígenes no han cambiado.'));}
             catch(x){setStatus(x.message,true);}finally{e.busy=false;renderWarehouseRefresh();}
         },{id:'pb-rpl-save-warehouses',class:'pb-rpl-primary',disabled:e.busy||!service.canEditWarehouses||!e.selected.size}));
+        body.append(poolControls(e));
         const priorityBox=el('section',{class:'pb-rpl-help','aria-label':t('货源仓库优先级','Prioridad de orígenes')},el('strong',{},t('货源优先级','Prioridad de orígenes')),el('div',{class:'pb-rpl-muted'},t('从上到下优先取货。先保存货源，再调整顺序；所有电脑共用。','De arriba abajo. Guarde los orígenes antes de ordenar; se comparte entre equipos.')));
         e.priority.forEach((id,index)=>{const w=service.warehouses.find(w=>w.id===id),move=delta=>{[e.priority[index],e.priority[index+delta]]=[e.priority[index+delta],e.priority[index]];render();};
             priorityBox.append(el('div',{class:'pb-rpl-filter-row'},el('span',{},`${index+1}. ${w?.label||id}`),button('↑',()=>move(-1),{disabled:e.busy||!service.canEditWarehouses||!service.priorityAvailable||index===0,'aria-label':t('提高优先级 ','Subir prioridad ')+(w?.label||id)}),button('↓',()=>move(1),{disabled:e.busy||!service.canEditWarehouses||!service.priorityAvailable||index===e.priority.length-1,'aria-label':t('降低优先级 ','Bajar prioridad ')+(w?.label||id)})));
@@ -1402,38 +1445,70 @@ function mountWindowSize(panel, header) {
         const text=known.length===products.length&&distinct.size>1?t('各颜色不同','Varía por color'):sizes.length&&sizes.every(v=>v==='unsupported')?t('不适用','No aplicable'):known.length?t('部分未核实','Parcial sin verificar'):t('未核实','Sin verificar');
         return el('span',{class:'pb-rpl-spec-unknown',title:t('按商品计量单位读取箱规；多种箱规或资料不完整时不猜测。型号可展开查看各颜色。','Se consulta la unidad del producto; no se adivina si hay varias cajas o datos incompletos. Expanda el modelo para ver cada color.')},text);
     }
-    const poolKey=svc=>'pb-replenishment:hr27-bp27:v1:'+svc.companyId+':'+svc.warehouseId;
-    function readPool(svc){
-        if(!Core.route27(svc.warehouses))return new Map();
-        const saved=JSON.parse(localStorage.getItem(poolKey(svc))||'{}');
-        if(!saved||typeof saved!=='object'||Array.isArray(saved))throw Error(t('合计门槛读取失败','No se pudieron leer los umbrales combinados'));
-        return new Map(Object.entries(saved).map(([id,n])=>[Number(id),Core.minimum(n)]));
+    const poolRouteKey=svc=>'pb-replenishment:pool-route:v1:'+svc.companyId+':'+svc.warehouseId;
+    const oldPoolKey=svc=>'pb-replenishment:hr27-bp27:v1:'+svc.companyId+':'+svc.warehouseId;
+    function poolKey(svc,route){
+        const legacy=Core.route27(svc.warehouses);
+        return legacy&&legacy.local===route.local&&legacy.remote===route.remote?oldPoolKey(svc)
+            :poolRouteKey(svc)+':limits:'+route.local+':'+route.remote;
     }
-    function poolEditor(e,limits,selectable){
+    function poolChoice(svc){
+        const raw=localStorage.getItem(poolRouteKey(svc));
+        if(raw===null){
+            const legacy=Core.route27(svc.warehouses);
+            return {enabled:!!legacy,local:legacy?.local||0,remote:legacy?.remote||0};
+        }
+        try{
+            const data=JSON.parse(raw);
+            if(typeof data.enabled==='boolean'&&Number.isSafeInteger(data.local)&&Number.isSafeInteger(data.remote))return data;
+        }catch(_){}
+        return {enabled:false,local:0,remote:0,invalid:true};
+    }
+    function poolRoute(svc,choice=poolChoice(svc)){
+        if(!choice.enabled||choice.local===choice.remote)return null;
+        const [target,...sources]=svc.warehouses;
+        const local=sources.find(w=>w.id===choice.local),remote=sources.find(w=>w.id===choice.remote);
+        if(!local||!remote||target.id!==svc.warehouseId||target.id===local.id||target.id===remote.id)return null;
+        return {local:local.id,remote:remote.id,localLabel:local.label,remoteLabel:remote.label,targetLabel:target.label};
+    }
+    function poolConfig(svc){
+        const route=poolRoute(svc);
+        if(!route)return {route:null,limits:new Map()};
+        const saved=JSON.parse(localStorage.getItem(poolKey(svc,route))||'{}');
+        if(!saved||typeof saved!=='object'||Array.isArray(saved))throw Error(t('合计门槛读取失败','No se pudieron leer los umbrales combinados'));
+        return {route,limits:new Map(Object.entries(saved).map(([id,n])=>[Number(id),Core.minimum(n)]))};
+    }
+    function invalidatePool(){
+        snapshot=null;stale=true;configEpoch++;configInvalidatedAt=Date.now();lastAuto=0;
+        alertSelection=null;knownAlertIds.clear();copyFallbackText='';resetIncoming();updateBadge();
+    }
+    function poolEditor(e,limits,selectable,pooled){
         const ids=[...e.selected.keys()],values=new Set(ids.map(id=>limits.get(id)));
         const input=el('input',{type:'number',id:'pb-rpl-pool-min',min:'0',max:'999999999',step:'1',
             value:values.size===1?String(limits.get(ids[0])??''):'',disabled:!selectable||!ids.length,
-            placeholder:values.size>1?t('各项不同','Varios'):t('沿用 HR27','Usar HR27'),'aria-label':t('合计门槛','Umbral combinado')});
+            placeholder:values.size>1?t('各项不同','Varios'):t('沿用 '+pooled.targetLabel,'Usar '+pooled.targetLabel),'aria-label':t('合计门槛','Umbral combinado')});
         function save(reset){
             try{
                 scopeOK();
                 if(!selectable||!ids.length||editor!==e||e.dirty||e.busy)return;
-                const n=reset?null:Core.minimum(input.value),fresh=readPool(service);
+                const n=reset?null:Core.minimum(input.value),{route,limits:fresh}=poolConfig(service);
+                if(!route||route.local!==pooled.local||route.remote!==pooled.remote)
+                    throw Error(t('合计仓库已变更，请重开设置。','Cambió la combinación. Vuelva a abrir los ajustes.'));
                 if(ids.some(id=>fresh.get(id)!==limits.get(id)))throw Error(t('门槛已变化，请刷新。','El umbral cambió. Actualice.'));
                 for(const id of ids)if(reset)fresh.delete(id);else fresh.set(id,n);
-                localStorage.setItem(poolKey(service),JSON.stringify(Object.fromEntries(fresh)));
-                snapshot=null;stale=true;configEpoch++;configInvalidatedAt=Date.now();lastAuto=0;updateBadge();renderEditor();
+                localStorage.setItem(poolKey(service,route),JSON.stringify(Object.fromEntries(fresh)));
+                invalidatePool();renderEditor();
                 setStatus(t(`已更新 ${ids.length} 项合计门槛，仅本浏览器生效。只对已开启提醒的商品生效。`,`Umbral combinado actualizado para ${ids.length} variantes en este navegador. Solo con avisos activos.`));
             }catch(err){setStatus(err.message,true);}
         }
         const disabled=!selectable||!ids.length;
-        return el('div',{class:'pb-rpl-filter-row'},el('label',{},t('HR27 + BP27 合计少于','HR27 + BP27 por debajo de'),input,t('件，从 BP31 补到 HR27','pzas · BP31 → HR27')),
+        return el('div',{class:'pb-rpl-filter-row'},el('label',{},pooled.targetLabel+' + '+pooled.localLabel+t(' 合计少于',' por debajo de'),input,t('件','pzas')+' · '+pooled.remoteLabel+' → '+pooled.targetLabel),
             button(t('保存合计门槛','Guardar umbral combinado'),()=>save(false),{id:'pb-rpl-pool-save',disabled}),
-            button(t('沿用 HR27','Usar HR27'),()=>save(true),{disabled}),el('small',{class:'pb-rpl-muted'},t('仅本浏览器 · 须开启商品提醒','Solo este navegador · requiere avisos activos')));
+            button(t('沿用 '+pooled.targetLabel,'Usar '+pooled.targetLabel),()=>save(true),{disabled}),el('small',{class:'pb-rpl-muted'},t('仅本浏览器 · 须开启商品提醒','Solo este navegador · requiere avisos activos')));
     }
     function renderEditor(){
         if(!editor||!dialog?.open||page!=='settings')return;const e=editor,blocked=e.busy||e.loading,selectable=service.canEdit&&!blocked&&!e.dirty&&Boolean(e.results);
-        const pooled=Core.route27(service.warehouses),limits=readPool(service);
+        const {route:pooled,limits}=poolConfig(service);
         const previousTable=body.querySelector('.pb-rpl-table-wrap'),scrollTop=previousTable?.scrollTop||0,scrollLeft=previousTable?.scrollLeft||0;body.replaceChildren();body.classList.add('pb-rpl-editor');
         const statuses=[['all','全部','Todos'],['enabled','已设置提醒','Con aviso'],['disabled','未设置提醒','Sin aviso'],['missing','待设颜色','Colores sin configurar']];
         const segment=el('div',{class:'pb-rpl-segment',role:'group','aria-label':t('提醒状态','Estado del aviso')},...statuses.map(([value,zh,es])=>button(t(zh,es),()=>changeProductFilter(e,'monitoring',value),{'aria-pressed':String(e.monitoring===value),disabled:blocked})));
@@ -1517,14 +1592,19 @@ function mountWindowSize(panel, header) {
             !e.templateId?el('label',{},el('input',{type:'checkbox',checked:e.overwrite,disabled:!selectable,onChange:event=>{e.overwrite=event.target.checked;invalidatePreview();}}),t('包含单独设置的门槛','Incluir umbrales individuales')):null,
             el('label',{},el('input',{type:'checkbox',checked:e.disable,disabled:!selectable,onChange:event=>{e.disable=event.target.checked;renderEditor();}}),t('关闭所选商品提醒','Desactivar avisos seleccionados'))));
         advanced.open=e.advancedOpen;advanced.addEventListener('toggle',()=>{e.advancedOpen=advanced.open;});
-        body.append(el('div',{class:'pb-rpl-batch'},el('div',{class:'pb-rpl-filter-row'},el('label',{},t('少于','Menos de'),minInput,t('件时提醒','piezas')),button(e.disable?t('关闭所选提醒','Desactivar seleccionados'):t('保存所选','Guardar seleccionados'),run,{id:'pb-rpl-save',class:'pb-rpl-primary',disabled:!saveReady(e)})),pooled?poolEditor(e,limits,selectable):null,advanced));
+        body.append(el('div',{class:'pb-rpl-batch'},el('div',{class:'pb-rpl-filter-row'},el('label',{},t('少于','Menos de'),minInput,t('件时提醒','piezas')),button(e.disable?t('关闭所选提醒','Desactivar seleccionados'):t('保存所选','Guardar seleccionados'),run,{id:'pb-rpl-save',class:'pb-rpl-primary',disabled:!saveReady(e)})),pooled?poolEditor(e,limits,selectable,pooled):null,advanced));
         if(!service.canEdit)body.append(el('div',{class:'pb-rpl-muted'},t('当前账号没有修改补货设置的权限。','Su cuenta no puede editar estos ajustes.')));
     }
 
     const languageChange=()=>{readLang();updateBadge();if(page==='settings'&&editor)renderEditor();else render();};
     window.addEventListener('pb-suite:language-change:v1',languageChange);
     const storageChange=e=>{
-        if(service&&e.key===poolKey(service)){snapshot=null;stale=true;configEpoch++;configInvalidatedAt=Date.now();lastAuto=0;updateBadge();if(dialog?.open&&page==='alerts')refresh(true).catch(()=>{});}
+        if(service&&(e.key===poolRouteKey(service)||e.key===oldPoolKey(service)||e.key?.startsWith(poolRouteKey(service)+':limits:'))){
+            invalidatePool();
+            if(dialog?.open&&page==='alerts')refresh(true).catch(()=>{});
+            if(dialog?.open&&page==='settings'&&editor)renderEditor();
+            if(dialog?.open&&page==='warehouses'&&warehouseEditor)render();
+        }
         if(e.key===languageKey)languageChange();if(e.key===prefKey){try{const p=JSON.parse(e.newValue);if(p?.schema===1&&p.companies)prefs=p;}catch(_){}updateBadge();}};
     window.addEventListener('storage',storageChange);
     let lastAuto=0;const readyAfter=performance.now()+9000;

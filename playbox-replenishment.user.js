@@ -7,7 +7,7 @@
 // @name:es-MX    Resurtido · Faltantes y almacenes de origen
 // @name:en       Replenishment · Shortages and sources
 // @namespace    playbox.odoo.replenishment
-// @version      0.1.33
+// @version      0.1.34
 // @description  按门店缺货和货源优先级查看补货建议。
 // @match        https://*/pos/ui*
 // @match        https://*/odoo*
@@ -900,6 +900,82 @@ function mountWindowSize(panel, header) {
         if(next==='warehouses'){warehouseSettings().catch(e=>setStatus(e.message,true));return;}
         page=next;render();if(next==='alerts')refresh(false).catch(()=>{});
     }
+    let group='store',groupCache=null;
+    const activeRoute=()=>service?.warehouses?.length?poolRoute(service):null;
+    const routeId=r=>r?r.local+'-'+r.remote:'';
+    const contactKey=r=>'pb-replenishment:pool-contact:v1:'+uid+':'+companyId+':'+service.warehouseId+':'+routeId(r);
+    function poolContacts(route){
+        const data=JSON.parse(localStorage.getItem(contactKey(route))||'{}');
+        if(!data||typeof data!=='object'||Array.isArray(data))throw Error(t('合计联系记录读取失败','No se pudo leer el seguimiento combinado'));
+        return data;
+    }
+    function savePoolContacts(rows,ids,state,days){
+        service.assertScope();
+        const route=activeRoute();
+        if(!route||!service.canEdit||group!=='pool'||localDraftScope?.pool!==routeId(route))
+            throw Error(t('合计设置已变，请刷新。','Actualice la combinación.'));
+        const data=poolContacts(route),values=Extras.followupValues(state,days);
+        const selected=new Set(ids);
+        for(const row of rows){
+            if(!selected.has(row.productId))continue;
+            const id=row.productId;
+            if(state==='pending')delete data[id];
+            else data[id]={...values,identity:Drafts.identity(row.product)};
+        }
+        for(const [id,item] of Object.entries(data))if(!Extras.followup(item).until)delete data[id];
+        const key=contactKey(route),raw=JSON.stringify(data);
+        localStorage.setItem(key,raw);
+        if(localStorage.getItem(key)!==raw)throw Error(t('合计联系记录未保存','No se guardó el seguimiento combinado'));
+        groupCache=null;
+    }
+    // Project both lists from one stock snapshot. Never modify the shared rules or the source rows.
+    function groupLists(){
+        const route=activeRoute(),key=routeId(route);
+        if(groupCache&&groupCache.snap===snapshot&&groupCache.key===key)return groupCache;
+        const lists={snap:snapshot,key,store:[],pool:[],problem:''};
+        if(!route)lists.store=snapshot?.rows||[];
+        else if(snapshot){
+            let contacts={};
+            try{contacts=poolContacts(route);}catch(err){lists.problem=err.message;}
+            for(const row of snapshot.rows){
+                const p=row.pool;
+                if(!p){if(row.status==='invalid-product')lists.store.push(row);continue;}
+                if(routeId(p)!==key)continue;
+                for(const combined of [false,true]){
+                    if(combined?!p.remoteLow:!p.low)continue;
+                    const sources=row.sources.filter(src=>(src.warehouseId===p.remote)===combined);
+                    const item=contacts[row.productId];
+                    const mark=combined&&item?.identity===Drafts.identity(row.product)?item:null;
+                    const rule=combined?{...row.rule,x_pb_min_pieces:p.limit,
+                        x_pb_followup_state:mark?.x_pb_followup_state||false,x_pb_snooze_until:mark?.x_pb_snooze_until||false}:row.rule;
+                    lists[combined?'pool':'store'].push({...row,rule,sources,pool:combined?p:null,
+                        status:sources.some(src=>src.available>0)?'available':'no-source'});
+                }
+            }
+        }
+        groupCache=lists;return lists;
+    }
+    const groupRows=()=>groupLists()[group];
+    const groupCount=(key,pending=true)=>groupLists()[key].filter(r=>r.status==='available'&&(!pending||Extras.followup(r.rule).state==='pending')).length;
+    const totalCount=(pending=true)=>groupCount('store',pending)+groupCount('pool',pending);
+    const groupSources=()=>{const route=activeRoute();return sourcePriority().filter(id=>!route||((id===route.remote)===(group==='pool')));};
+    function changeGroup(key){
+        if(loadingStock||copying||followupBusy||service?.saving||backupBusy||editor?.busy)return;
+        flushLocalDraft();
+        if(draftPatches.size||draftViewDirty){setStatus(draftProblem,true);return;}
+        group=key;loadLocalDraft();
+        incomingDetail=null;copyFallbackText='';notice=null;alertSelection=null;knownAlertIds.clear();
+        if(page!=='alerts')navigateReminder('alerts');else render();
+    }
+    function groupTabs(busy){
+        if(!activeRoute())return [button(t('提醒清单','Alertas'),()=>navigateReminder('alerts'),{disabled:busy,'aria-pressed':String(page==='alerts')})];
+        return ['store','pool'].map(key=>{
+            const label=key==='store'?t('门店补货','Tienda'):t('合计补货','Combinada');
+            return button(label+(snapshot?' · '+groupCount(key):''),()=>changeGroup(key),{
+                disabled:busy||loadingStock,'data-rpl-group':key,'aria-pressed':String(page==='alerts'&&group===key),
+                title:t('待联系数量','Pendientes de contacto')});
+        });
+    }
     function renderChrome(){
         dialog.dataset.page=page;dialog.replaceChildren();alertToolbar=null;alertSources=null;actionBar=null;
         const busy=Boolean(editor?.busy||service?.saving||backupBusy||followupBusy||copying);
@@ -907,9 +983,8 @@ function mountWindowSize(panel, header) {
         for(const [key,zh,es] of [['display','显示开关','Visibilidad'],['warehouses','仓库设置','Almacenes'],['backup','备份与恢复','Copia y restauración']])nav.append(button(t(zh,es),()=>navigateReminder(key),{disabled:busy,'aria-pressed':String(page===key)}));
         nav.append(el('details',{class:'pb-rpl-more'},el('summary',{},t('使用说明','Ayuda')),el('div',{class:'pb-rpl-help-text'},t('默认每项 1 箱，可加减或直接输入。N 黑色，B 白色，C 单色；其他颜色沿用编码后缀。按优先级分单时，归到首个有可用库存的货仓，整箱不足仍提示，不自动拆单。勾选和箱数自动保存在本机。','Una caja por producto; ajuste con +/− o escriba. N negro, B blanco, C un color; otros sufijos se conservan. Por prioridad se asigna al primer origen disponible, sin dividir pedidos. La selección y las cajas se guardan en este navegador.'))));
         const settingsMenu=actionMenu('settings',t('设置','Ajustes'),nav);settingsMenu.querySelector('summary').setAttribute('aria-disabled',String(busy));
-        dialog.append(el('div',{class:'pb-rpl-head'},el('strong',{id:'pb-rpl-title'},t('补货提醒','Reposición')),el('div',{class:'pb-rpl-head-actions'},settingsMenu,button('×',()=>{if(!editor?.busy&&!service?.saving&&!backupBusy&&!followupBusy&&!copying)dialog.close();},{'aria-label':t('关闭','Cerrar'),disabled:busy}))),el('div',{class:'pb-rpl-tabs'},...[
-            ['alerts','提醒清单','Alertas'],['settings','商品与门槛','Productos y umbrales']
-        ].map(([key,zh,es])=>button(t(zh,es),()=>navigateReminder(key),{disabled:busy,'aria-pressed':String(page===key)}))));
+        dialog.append(el('div',{class:'pb-rpl-head'},el('strong',{id:'pb-rpl-title'},t('补货提醒','Reposición')),el('div',{class:'pb-rpl-head-actions'},settingsMenu,button('×',()=>{if(!editor?.busy&&!service?.saving&&!backupBusy&&!followupBusy&&!copying)dialog.close();},{'aria-label':t('关闭','Cerrar'),disabled:busy}))),el('div',{class:'pb-rpl-tabs'},...groupTabs(busy),
+            button(t('商品与门槛','Productos y umbrales'),()=>navigateReminder('settings'),{disabled:busy,'aria-pressed':String(page==='settings')})));
         mountWindowSize(dialog,dialog.querySelector('.pb-rpl-head-actions').firstElementChild);
         body=el('div',{class:'pb-rpl-body'});statusNode=el('div',{class:'pb-rpl-status',role:'status','aria-live':'polite'});dialog.append(body,statusNode);
         if(!['alerts','settings'].includes(page))body.append(el('h3',{class:'pb-rpl-section-title'},t({display:'显示开关',warehouses:'仓库设置',backup:'备份与恢复'}[page],{display:'Visibilidad',warehouses:'Almacenes',backup:'Copia y restauración'}[page])));
@@ -921,7 +996,7 @@ function mountWindowSize(panel, header) {
         return controls;
     }
 
-    const VERSION='0.1.33',PAGE=typeof unsafeWindow==='undefined'?window:unsafeWindow;
+    const VERSION='0.1.34',PAGE=typeof unsafeWindow==='undefined'?window:unsafeWindow;
     if(PAGE.PBReplenishment)return;
     const prefKey='pb-replenishment:display:v1',languageKey='pb-suite:language:v1';
     const targetKey='pb-replenishment:target:v1';let targetPrefs={},scopeEpoch=0,warehouseEditor=null;
@@ -982,6 +1057,12 @@ function mountWindowSize(panel, header) {
         })().catch(error=>{if(error.code==='RPL_SCHEMA_MISSING')schemaMissing=true;throw error;}).finally(()=>{booting=null;});return booting;
     }
     const style=document.createElement('style');style.id='pb-rpl-style';style.textContent=`
+    #pb-rpl-dialog .pb-rpl-tabs:has([data-rpl-group]){display:flex;gap:clamp(5px,2vw,18px);overflow-x:auto;white-space:nowrap}
+    #pb-rpl-dialog [data-rpl-group]{font-weight:650;padding:8px 5px;flex:none}
+    #pb-rpl-dialog [data-rpl-group=store]{color:#1664a7}
+    #pb-rpl-dialog [data-rpl-group=pool]{color:#ad4b07}
+    #pb-rpl-dialog [data-rpl-group][aria-pressed=true]{border-bottom:3px solid currentColor;background:#edf6ff}
+    #pb-rpl-dialog [data-rpl-group=pool][aria-pressed=true]{background:#fff3e6}
     #pb-rpl-dialog button.pb-rpl-thumb{float:left;margin:0 8px 0 0;padding:1px;width:38px;height:38px;overflow:hidden;background:white;border:1px solid #dce4e9;border-radius:6px;cursor:zoom-in}
     .pb-rpl-thumb img{display:block;width:100%;height:100%;object-fit:contain}
     #pb-rpl-dialog .pb-rpl-photo{position:absolute;inset:0;z-index:200;display:grid;place-content:center;justify-items:center;gap:8px;background:#101929bb;cursor:zoom-out;color:white}
@@ -1102,7 +1183,7 @@ function mountWindowSize(panel, header) {
     function updateBadge(){
         canShow=surface()==='pos'?Boolean(PAGE.posmodel?.config)&&PAGE.posmodel.config.id!==wrongPos&&!/\/(login|opening)(\/|$)/.test(location.pathname):surface()==='backend';
         const hidden=!enabled()||!canShow;if(launcher.hidden!==hidden)launcher.hidden=hidden;
-        const count=snapshot?.rows.filter(r=>r.status==='available'&&Extras.followup(r.rule).state==='pending').length||0;
+        const count=totalCount();
         const label=count?t(`补货 · ${count}`,`Reposición · ${count}`):t('补货','Reposición');if(launcher.textContent!==label)launcher.textContent=label;
         const alert=String(count>0);if(launcher.dataset.alert!==alert)launcher.dataset.alert=alert;
         if(!launcher.hidden){
@@ -1220,13 +1301,14 @@ function mountWindowSize(panel, header) {
 
     function renderPage(){
         const focused=document.activeElement,searchFocus=focused?.id==='pb-rpl-alert-search'||/^pb-rpl-cartons-\d+$/.test(focused?.id||'')?{id:focused.id,start:focused.selectionStart,end:focused.selectionEnd}:null;
+        if(page==='alerts'&&service&&snapshot)loadLocalDraft();
         renderChrome();const warehouseLabel=service?.warehouses?.[0]?.label||'';
         if(page==='backup'){renderBackupBody();return;}
         if(page==='display'){renderDisplayBody();return;}
         if(page==='warehouses'){renderWarehouseBody();return;}
         if(page==='settings'){body.append(el('div',{class:'pb-rpl-empty'},t('正在读取商品与门槛…','Leyendo productos y umbrales…')));return;}
         if(!service||!snapshot){body.append(el('div',{class:'pb-rpl-empty'},error||t('正在读取共享配置和库存…','Leyendo configuración y existencias…')),button(error?t('重试','Reintentar'):t('立即加载','Cargar ahora'),()=>refresh(true).catch(()=>{}),{disabled:loadingStock}));setStatus(error||prefError,Boolean(error||prefError));return;}
-        const actionable=filteredAlerts(),other=Extras.searchRows(snapshot.rows.filter(r=>r.status!=='available'),alertQuery);
+        const actionable=filteredAlerts(),other=Extras.searchRows(groupRows().filter(r=>r.status!=='available'),alertQuery);
         const controls=renderAlertChrome();
         alertToolbar.append(renderAlertSearch());renderFollowupFilters(alertToolbar);
         renderSupplyFilters(controls);
@@ -1235,7 +1317,7 @@ function mountWindowSize(panel, header) {
         alertToolbar.append(button(error?t('重试','Reintentar'):t('刷新','Actualizar'),()=>refresh(true).catch(()=>{}),{class:'pb-rpl-refresh','aria-label':t('刷新库存','Actualizar existencias'),disabled:followupBusy||copying||loadingStock}));
         renderDraftTools(actionable,actionBar);renderFollowupActions(selected,actionable,actionBar);
         actionBar.append(statusNode,button(t('复制到微信','Copiar a WeChat'),()=>{if(copying)return;const chosen=new Set(selected);copying=true;copySelected(chosen).catch(e=>setNotice(e.message,true)).finally(()=>{copying=false;render();});render();},{id:'pb-rpl-copy-selected',class:'pb-rpl-primary',disabled:true}));
-        if(actionable.length){const table=el('table',{class:'pb-rpl-alert-table'}),head=el('tr');for(const title of ['',t('商品','Producto'),t(`${warehouseLabel} 可用`,`Disponible ${warehouseLabel}`),t('门槛','Umbral'),t('有货仓库','Almacenes disponibles'),t('箱数 / 微信内容','Cajas / Texto para WeChat')])head.append(el('th',{},title));table.append(el('thead',{},head));const tbody=el('tbody');
+        if(actionable.length){const table=el('table',{class:'pb-rpl-alert-table'}),head=el('tr');for(const title of ['',t('商品','Producto'),group==='pool'?t('合计可用','Disponible total'):t(`${warehouseLabel} 可用`,`Disponible ${warehouseLabel}`),t('门槛','Umbral'),t('有货仓库','Almacenes disponibles'),t('箱数 / 微信内容','Cajas / Texto para WeChat')])head.append(el('th',{},title));table.append(el('thead',{},head));const tbody=el('tbody');
             const batches=splitSources()?sourcePriority().map(id=>({id,items:actionable.filter(row=>Views.assignedSource(row,sourcePriority())===id)})).filter(batch=>batch.items.length):[{id:0,items:actionable}];
             for(const batch of batches){if(batch.id){const warehouse=service.warehouses.find(w=>w.id===batch.id),ids=new Set(batch.items.filter(row=>selected.has(row.productId)).map(row=>row.productId));
                 tbody.append(el('tr',{class:'pb-rpl-warehouse-row'},el('td',{colspan:'6'},el('div',{class:'pb-rpl-category-heading'},el('strong',{},`${warehouse?.label||batch.id} · ${batch.items.length} ${t('个颜色','colores')}`),button(t('复制本仓勾选','Copiar seleccionados de este origen'),()=>{if(copying)return;const values=new Map(copyDrafts),filter={...supplyOptions(alertFilter),sourceId:batch.id};const chosen=new Set(batch.items.filter(row=>alertSelection?.has(row.productId)).map(row=>row.productId));copying=true;copySelected(chosen,values,filter).catch(e=>setNotice(e.message,true)).finally(()=>{copying=false;render();});render();},{disabled:stale||Boolean(error)||loadingStock||copying||followupBusy||!ids.size,'data-copy-warehouse':String(batch.id)})))));
@@ -1251,7 +1333,7 @@ function mountWindowSize(panel, header) {
                 const receiptButton=incomingButton(row);if(receiptButton)source.append(el('div',{},receiptButton));
                 const hint=el('div'),quantity=renderQuantity(row,hint,sourceNotes);
                 const tr=el('tr',{class:'pb-rpl-alert-variant','data-product-id':String(row.productId),'data-model':model.key},el('td',{},check));
-                tr.append(el('td',{},productThumb(row.product),el('strong',{title:row.product.display_name||row.product.name},row.product.default_code||'#'+row.productId),el('div',{class:'pb-rpl-muted pb-rpl-product-name',title:row.product.display_name||row.product.name},row.product.name),followupInfo(row.rule)),el('td',{class:'pb-rpl-num pb-rpl-low',title:t(`在手 ${row.current.onHand}，已预留 ${row.current.reserved}`,`Existencias ${row.current.onHand}; reservado ${row.current.reserved}`)},number(row.current.available),combined?el('div',{class:'pb-rpl-muted',title:row.pool.targetLabel+' + '+row.pool.localLabel},t('合计 ','Suma ')+number(row.pool.total)):null),el('td',{class:'pb-rpl-num'},number(row.rule.x_pb_min_pieces),combined?el('div',{class:'pb-rpl-muted'},t('合计 ','Suma ')+number(row.pool.limit)):null),source,el('td',{class:'pb-rpl-copy-cell'},quantity,hint));tbody.append(tr);
+                tr.append(el('td',{},productThumb(row.product),el('strong',{title:row.product.display_name||row.product.name},row.product.default_code||'#'+row.productId),el('div',{class:'pb-rpl-muted pb-rpl-product-name',title:row.product.display_name||row.product.name},row.product.name),followupInfo(row.rule)),el('td',{class:'pb-rpl-num pb-rpl-low',title:combined?row.pool.targetLabel+' + '+row.pool.localLabel:t(`在手 ${row.current.onHand}，已预留 ${row.current.reserved}`,`Existencias ${row.current.onHand}; reservado ${row.current.reserved}`)},number(combined?row.pool.total:row.current.available)),el('td',{class:'pb-rpl-num'},number(row.rule.x_pb_min_pieces)),source,el('td',{class:'pb-rpl-copy-cell'},quantity,hint));tbody.append(tr);
             }}}}table.append(tbody);body.append(table);
         }else body.append(el('div',{class:'pb-rpl-empty'},stale||error?t('当前数据未核实，请刷新。','Datos sin verificar; actualice.'):receiptFilter!=='all'&&!incomingReady?t('待收货尚未核实，暂不判断是否有待收货。','Recepciones sin verificar; no se puede determinar este filtro.'):alertQuery.trim()?t('当前筛选下没有匹配商品，可清空搜索。','No hay coincidencias con estos filtros; limpie la búsqueda.'):Core.watched(new Map(snapshot.index)).length?t('此状态下暂无需要补货的商品。','No hay productos para reponer en este estado.'):t('尚未选择监控商品，请到“商品与门槛”批量设置。','Seleccione productos y umbrales para iniciar.')));
         renderIncomingDetail();
@@ -1264,13 +1346,14 @@ function mountWindowSize(panel, header) {
     }
     async function copySelected(ids,copyValues=new Map(copyDrafts),copyFilter=null){
         notice=null;copyFallbackText='';const filter=copyFilter||supplyOptions(alertFilter),scope=stamp();
-        const routes=filter.split?new Map(snapshot.rows.filter(r=>ids.has(r.productId)).map(r=>[r.productId,Views.assignedSource(r,filter.priority)])):null;
+        const groupScope=localDraftKey;
+        const routes=filter.split?new Map(groupRows().filter(r=>ids.has(r.productId)).map(r=>[r.productId,Views.assignedSource(r,filter.priority)])):null;
         if(!ids.size)throw Error(t('请先勾选商品。','Seleccione productos.'));
         await refresh(true);
-        if(scope!==stamp())throw Error(t('门店或货源设置已变化，请重新选择。','Cambió la tienda o sus orígenes; seleccione de nuevo.'));
+        if(scope!==stamp()||groupScope!==localDraftKey)throw Error(t('门店或货源设置已变化，请重新选择。','Cambió la tienda o sus orígenes; seleccione de nuevo.'));
         if(filter.receipt!=='all'&&!incomingReady)throw Error(t('待收货尚未核实，不能按此筛选复制。请刷新重试。','Recepciones sin verificar; no se puede copiar con este filtro.'));
-        if(routes&&snapshot.rows.some(r=>ids.has(r.productId)&&routes.get(r.productId)!==Views.assignedSource(r,sourcePriority())))throw Error(t('货源归属已变化，请核对分仓清单后重新复制。','Cambió el origen asignado; revise la lista antes de copiar.'));
-        const rows=supplyRows(snapshot.rows,{...filter,incoming,incomingReady}).filter(r=>ids.has(r.productId));
+        if(routes&&groupRows().some(r=>ids.has(r.productId)&&routes.get(r.productId)!==Views.assignedSource(r,sourcePriority())))throw Error(t('货源归属已变化，请核对分仓清单后重新复制。','Cambió el origen asignado; revise la lista antes de copiar.'));
+        const rows=supplyRows(groupRows(),{...filter,incoming,incomingReady}).filter(r=>ids.has(r.productId));
         if(!rows.length||stale||error)throw Error(t('所选商品已变化或库存未核实，请重新查看。','Productos cambiados o existencias sin verificar.'));
         const text=Core.copyText(rows,{drafts:copyValues});
         if(rows.length!==ids.size){copyFallbackText=text;setNotice(t(`有 ${ids.size-rows.length} 项已不符合筛选，本次未自动复制；下方保留 ${rows.length} 项，请核对。`,`${ids.size-rows.length} ya no cumplen el filtro. No se copió automáticamente; revise los ${rows.length} restantes abajo.`),true);return;}
@@ -1309,7 +1392,7 @@ function mountWindowSize(panel, header) {
         const next={...(latest&&typeof latest==='object'&&!Array.isArray(latest)?latest:targetPrefs)};
         if(automatic)delete next[key];else next[key]=id;
         const raw=JSON.stringify(next);localStorage.setItem(targetKey,raw);if(localStorage.getItem(targetKey)!==raw)throw Error(t('本机门店选择未能保存。','No se pudo guardar la tienda.'));targetPrefs=next;
-        releaseLocalDraft();scopeEpoch++;service=null;snapshot=null;editor=null;backupPreview=null;alertFilter='pending';sourceFilter=0;receiptFilter='all';alertQuery='';alertComposing=false;resetIncoming();warehouseEditor=null;stale=true;error='';alertSelection=null;knownAlertIds.clear();copyDrafts.clear();copyFallbackText='';configEpoch++;configInvalidatedAt=Date.now();lastAuto=0;
+        releaseLocalDraft();group='store';scopeEpoch++;service=null;snapshot=null;editor=null;backupPreview=null;alertFilter='pending';sourceFilter=0;receiptFilter='all';alertQuery='';alertComposing=false;resetIncoming();warehouseEditor=null;stale=true;error='';alertSelection=null;knownAlertIds.clear();copyDrafts.clear();copyFallbackText='';configEpoch++;configInvalidatedAt=Date.now();lastAuto=0;
         await boot();await warehouseSettings();updateBadge();
     }
     function poolControls(e){
@@ -1599,6 +1682,11 @@ function mountWindowSize(panel, header) {
     const languageChange=()=>{readLang();updateBadge();if(page==='settings'&&editor)renderEditor();else render();};
     window.addEventListener('pb-suite:language-change:v1',languageChange);
     const storageChange=e=>{
+        const route=activeRoute();
+        if(route&&e.key===contactKey(route)){
+            groupCache=null;updateBadge();
+            if(dialog?.open&&page==='alerts'&&!copying&&!followupBusy)render();
+        }
         if(service&&(e.key===poolRouteKey(service)||e.key===oldPoolKey(service)||e.key?.startsWith(poolRouteKey(service)+':limits:'))){
             invalidatePool();
             if(dialog?.open&&page==='alerts')refresh(true).catch(()=>{});
@@ -1619,7 +1707,7 @@ function mountWindowSize(panel, header) {
     const timer=setInterval(tick,5000),initial=setTimeout(tick,9000);
     const visibility=()=>{if(document.hidden)flushLocalDraft();else tick();};document.addEventListener('visibilitychange',visibility);
     if(typeof GM_registerMenuCommand==='function')GM_registerMenuCommand('Playbox · 补货提醒设置 / Reposición',()=>open('display'));
-    const api={version:VERSION,open:()=>open('alerts'),settings:()=>open('settings'),warehouses:()=>open('warehouses'),display:()=>open('display'),refresh:()=>refresh(true),diagnostics:()=>({version:VERSION,companyId,uid,warehouseId:service?.warehouseId||0,posWarehouse:service?.posContext?{...service.posContext}:null,sourceWarehouseIds:service?.warehouses.slice(1).map(w=>w.id)||[],warehouseSettingsMissing:service?.warehouseSettingsMissing??null,canEditWarehouses:service?.canEditWarehouses||false,canEdit:service?.canEdit||false,surface:surface(),enabled:enabled(),watched:snapshot?Core.watched(new Map(snapshot.index)).length:null,actionable:snapshot?.rows.filter(r=>r.status==='available').length??null,stale,error,lastSuccess:snapshot?.at||null,pending,display:displayPrefs(),model:Core.MODEL,schemaMissing,followupAvailable:service?.followupAvailable||false,pendingAlerts:snapshot?.rows.filter(r=>r.status==='available'&&Extras.followup(r.rule).state==='pending').length??null,loadingStock,incomingReady,incomingError,autoRefreshMs:AUTO_REFRESH_MS,draftSavedAt,draftProblem,metrics:{...metrics}}),checkAutomatic:()=>{lastAuto=0;tick();},dispose:()=>{flushLocalDraft();clearTimeout(draftSaveTimer);window.removeEventListener('pagehide',draftPageHide);disposed=true;window.removeEventListener('resize',fitReminderWindow);for(const type of viewportEvents)window.visualViewport?.removeEventListener(type,fitReminderWindow);clearInterval(timer);clearTimeout(initial);channel?.close();window.removeEventListener('keydown',guardKeys,true);window.removeEventListener('storage',storageChange);window.removeEventListener('pb-suite:language-change:v1',languageChange);document.removeEventListener('visibilitychange',visibility);dialog?.remove();launcher.remove();style.remove();delete PAGE.PBReplenishment;}};
+    const api={version:VERSION,open:()=>open('alerts'),settings:()=>open('settings'),warehouses:()=>open('warehouses'),display:()=>open('display'),refresh:()=>refresh(true),diagnostics:()=>({version:VERSION,companyId,uid,warehouseId:service?.warehouseId||0,posWarehouse:service?.posContext?{...service.posContext}:null,sourceWarehouseIds:service?.warehouses.slice(1).map(w=>w.id)||[],warehouseSettingsMissing:service?.warehouseSettingsMissing??null,canEditWarehouses:service?.canEditWarehouses||false,canEdit:service?.canEdit||false,surface:surface(),enabled:enabled(),watched:snapshot?Core.watched(new Map(snapshot.index)).length:null,actionable:snapshot?totalCount(false):null,stale,error,lastSuccess:snapshot?.at||null,pending,display:displayPrefs(),model:Core.MODEL,schemaMissing,followupAvailable:service?.followupAvailable||false,pendingAlerts:snapshot?totalCount():null,loadingStock,incomingReady,incomingError,autoRefreshMs:AUTO_REFRESH_MS,draftSavedAt,draftProblem,metrics:{...metrics}}),checkAutomatic:()=>{lastAuto=0;tick();},dispose:()=>{flushLocalDraft();clearTimeout(draftSaveTimer);window.removeEventListener('pagehide',draftPageHide);disposed=true;window.removeEventListener('resize',fitReminderWindow);for(const type of viewportEvents)window.visualViewport?.removeEventListener(type,fitReminderWindow);clearInterval(timer);clearTimeout(initial);channel?.close();window.removeEventListener('keydown',guardKeys,true);window.removeEventListener('storage',storageChange);window.removeEventListener('pb-suite:language-change:v1',languageChange);document.removeEventListener('visibilitychange',visibility);dialog?.remove();launcher.remove();style.remove();delete PAGE.PBReplenishment;}};
     PAGE.PBReplenishment=Object.freeze(api);
 
     let alertFilter='pending',followupDays='1',followupBusy=false,backupBusy=false,backupPreview=null,followupBoundary=0;
@@ -1631,23 +1719,35 @@ function mountWindowSize(panel, header) {
             const count=filteredAlerts(value).length;
             return button(`${t(zh,es)} ${count}`,()=>{if(followupBusy||copying)return;alertFilter=value;alertSelection=null;knownAlertIds.clear();incomingDetail=null;saveDraftFilters();render();},{disabled:followupBusy||copying,'aria-pressed':String(alertFilter===value)});
         })));
-        followupBoundary=Math.min(...snapshot.rows.map(r=>Extras.followup(r.rule).until).filter(n=>n>Date.now()),Infinity);
+        followupBoundary=Infinity;
+        for(const key of ['store','pool'])for(const row of groupLists()[key]){
+            const until=Extras.followup(row.rule).until;
+            if(until&&until<followupBoundary)followupBoundary=until;
+        }
     }
     function renderFollowupActions(selected,rows,target=body){
         if(!rows.length)return;
-        if(!service.followupAvailable){target.append(actionMenu('followup',t('标记状态','Marcar seguimiento'),el('p',{class:'pb-rpl-muted'},t('此数据库尚未准备共享处理标记。','Seguimiento compartido aún no disponible en esta base.'))));return;}
+        if(group!=='pool'&&!service.followupAvailable){target.append(actionMenu('followup',t('标记状态','Marcar seguimiento'),el('p',{class:'pb-rpl-muted'},t('此数据库尚未准备共享处理标记。','Seguimiento compartido aún no disponible en esta base.'))));return;}
         const controls=el('div',{class:'pb-rpl-form'}),days=el('input',{type:'number',min:'1',max:'30',step:'1',value:followupDays,'aria-label':t('暂缓天数','Días de pausa'),disabled:followupBusy,onInput:e=>{followupDays=e.target.value;}});
         controls.append(el('label',{},t('暂缓','Pausar'),days,t('天','días')));
         const act=async state=>{
             if(followupBusy||copying||stale||error||loadingStock||!service.canEdit)return;
             const ids=rows.filter(r=>selected.has(r.productId)).map(r=>r.productId);if(!ids.length){setNotice(t('请先勾选商品。','Seleccione productos.'),true);return;}
             try{Extras.followupValues(state,followupDays);}catch(e){setNotice(e.message,true);return;}
+            if(group==='pool'){
+                try{
+                    savePoolContacts(rows,ids,state,followupDays);
+                    setNotice(t(`已更新合计补货 ${ids.length} 项，仅本浏览器生效。`,`Seguimiento combinado actualizado: ${ids.length}. Solo este navegador.`));
+                    updateBadge();render();
+                }catch(err){setStatus(err.message,true);}
+                return;
+            }
             const expected=new Map(snapshot.index);followupBusy=true;render();
             try{const result=await service.setFollowup(ids,expected,state,followupDays);if(result.changed){stale=true;configEpoch++;configInvalidatedAt=Date.now();channel?.postMessage({type:'config-changed',scope:stamp()});await refresh(true);}setNotice(t(`已更新 ${result.changed} 项，所有电脑共用。`,`${result.changed} actualizados para todos los equipos.`));}
             catch(e){stale=true;error=e.message;setNotice(e.message,true);}finally{followupBusy=false;updateBadge();render();}
         };
         for(const [state,zh,es] of [['contacted','已联系仓管','Ya contacté al almacén'],['snoozed','稍后提醒','Recordar después'],['pending','恢复提醒','Reactivar aviso']])controls.append(button(t(zh,es),()=>act(state),{disabled:followupBusy||copying||stale||Boolean(error)||loadingStock||!service.canEdit||!rows.some(r=>selected.has(r.productId)),'data-followup-action':''}));
-        target.append(actionMenu('followup',t('标记状态','Marcar seguimiento'),controls,el('div',{class:'pb-rpl-muted'},t('已联系和稍后提醒都会暂缓所选天数；到期自动恢复。只记录状态，不发送消息。','Contactar o posponer pausa los avisos durante esos días. Al vencer reaparecen. No se envían mensajes.'))));
+        target.append(actionMenu('followup',t('标记状态','Marcar seguimiento'),controls,el('div',{class:'pb-rpl-muted'},group==='pool'?t('合计补货联系状态仅保存在本浏览器，到期自动恢复。','Seguimiento combinado solo en este navegador. Se reactiva al vencer.'):t('已联系和稍后提醒都会暂缓所选天数；到期自动恢复。只记录状态，不发送消息。','Contactar o posponer pausa los avisos durante esos días. Al vencer reaparecen. No se envían mensajes.'))));
     }
     function downloadThresholdBackup(file){
         const blob=new Blob([JSON.stringify(file,null,2)],{type:'application/json;charset=utf-8'}),url=URL.createObjectURL(blob),a=el('a',{href:url,download:`Playbox-umbrales-${service.warehouses[0]?.code||file.warehouseId}-${new Date().toISOString().replace(/[:.]/g,'-')}.json`});
@@ -1685,6 +1785,7 @@ function mountWindowSize(panel, header) {
     let sourceFilter=0,receiptFilter='all',incomingReady=false,incomingError='',incomingSequence=0,incomingDetail=null,alertQuery='',alertComposing=false,alertSearchRow=null;
     let splitCache=null,splitKey='';
     function splitSources(){
+        if(group==='pool')return false;
         const key=`pb-replenishment:split:v2:${uid}:${companyId}:${service?.warehouseId||0}:${surface()}`;
         if(key!==splitKey){splitKey=key;try{splitCache=localStorage.getItem(key)==='true';}catch(_){splitCache=false;}}
         return splitCache===true;
@@ -1698,7 +1799,7 @@ function mountWindowSize(panel, header) {
     }
     function resetIncoming(){incoming=new Map();incomingReady=false;incomingError='';incomingSequence++;incomingDetail=null;}
     function supplyOptions(state='all'){return {sourceId:sourceFilter,receipt:receiptFilter,incoming,incomingReady,state,query:alertQuery,split:splitSources(),priority:sourcePriority()};}
-    function filteredAlerts(state=alertFilter){return supplyRows(snapshot?.rows||[],supplyOptions(state));}
+    function filteredAlerts(state=alertFilter){return supplyRows(groupRows(),supplyOptions(state));}
     function setAlertQuery(value){
         alertQuery=value;alertSelection=null;knownAlertIds.clear();incomingDetail=null;copyFallbackText='';notice=null;saveDraftFilters();render();
     }
@@ -1734,9 +1835,9 @@ function mountWindowSize(panel, header) {
         const disabled=copying||followupBusy;
         const change=()=>{alertSelection=null;knownAlertIds.clear();incomingDetail=null;copyFallbackText='';notice=null;saveDraftFilters();render();};
         const mode=el('select',{'aria-label':t('补货清单显示方式','Vista de reposición'),disabled,onChange:e=>{splitCache=e.target.value==='split';try{localStorage.setItem(splitKey,String(splitCache));}catch(_){setNotice(t('显示方式未能保存在本机。','No se guardó la vista.'),true);}change();}},el('option',{value:'all'},t('全部仓库清单','Lista de todos los orígenes')),el('option',{value:'split'},t('按货源优先级分单','Separar por prioridad')));mode.value=splitSources()?'split':'all';
-        const options={...supplyOptions(alertFilter),sourceId:0},visible=supplyRows(snapshot.rows,options);
+        const options={...supplyOptions(alertFilter),sourceId:0},visible=supplyRows(groupRows(),options);
         const tabs=el('div',{class:'pb-rpl-source-tabs',role:'group','aria-label':t('仓库清单标签','Listas por origen')});
-        for(const id of [0,...sourcePriority()]){const w=service.warehouses.find(w=>w.id===id),count=id?supplyRows(visible,{...options,sourceId:id}).length:visible.length,label=id?w.label:t('全部','Todos');
+        for(const id of [0,...groupSources()]){const w=service.warehouses.find(w=>w.id===id),count=id?supplyRows(visible,{...options,sourceId:id}).length:visible.length,label=id?w.label:t('全部','Todos');
             tabs.append(button('',()=>{sourceFilter=id;change();document.querySelector('.pb-rpl-source-tab[data-source-id="'+id+'"]').focus({preventScroll:true});},{class:'pb-rpl-source-tab','data-source-id':String(id),'aria-label':t('查看仓库清单 ','Ver lista de ')+label,'aria-pressed':String(sourceFilter===id),disabled}));
             tabs.lastChild.append(el('span',{},label),el('span',{class:'pb-rpl-source-count'},String(count)));
         }
@@ -1746,7 +1847,11 @@ function mountWindowSize(panel, header) {
         receipts.value=receiptFilter;
         const filterPanel=el('div',{class:'pb-rpl-filter-panel'},el('label',{},t('待收货','Recepciones'),receipts),groupingButton('alerts',disabled),el('div',{class:'pb-rpl-help-text'},t('全部模式下各仓独立显示，分单模式才按优先级归仓。整箱不足仍提示，不自动拆单。','En la vista completa se muestra cada origen disponible. Solo se asigna por prioridad al separar. Se avisa si no alcanza para una caja y no se divide el pedido.')));
         const filterMenu=actionMenu('filters',t('筛选','Filtros')+(receiptFilter!=='all'?' · 1':''),filterPanel);filterMenu.querySelector('summary').setAttribute('aria-disabled',String(disabled));alertToolbar.append(filterMenu);
-        alertSources.append(tabs,mode);
+        if(group==='pool'){
+            const route=activeRoute();
+            alertSources.append(el('div',{class:'pb-rpl-help'},route.remoteLabel+' → '+route.targetLabel,el('div',{class:'pb-rpl-muted'},route.targetLabel+' + '+route.localLabel)));
+            if(groupLists().problem)body.append(el('div',{class:'pb-rpl-warn'},groupLists().problem));
+        }else alertSources.append(tabs,mode);
         const active=el('div',{class:'pb-rpl-active-filters'});
         if(receiptFilter!=='all')active.append(button(t(receiptFilter==='with'?'已有待收货 · 清除':'没有待收货 · 清除',receiptFilter==='with'?'Con recepción · Quitar':'Sin recepción · Quitar'),()=>{receiptFilter='all';change();},{disabled}));
         controls.append(active);
@@ -1786,13 +1891,21 @@ function mountWindowSize(panel, header) {
 
     let localDraftKey='',localDraftScope=null,draftEntries=new Map(),draftPatches=new Map(),draftViewDirty=false,draftSaveTimer=null,draftSavedAt=0,draftProblem='',draftRecovered=false;
     const quantityEdits=new Map();let batchCount='1';
-    function draftView(){return {query:alertQuery,sourceId:sourceFilter,receipt:receiptFilter,state:alertFilter};}
+    function draftView(){return {group,query:alertQuery,sourceId:sourceFilter,receipt:receiptFilter,state:alertFilter};}
     function loadLocalDraft(){
-        const scope={origin:location.origin,uid,companyId,warehouseId:service.warehouseId,surface:surface()},key=Drafts.key(scope);
-        if(key===localDraftKey)return false;
+        const route=activeRoute();
+        if(!route)group='store';
+        const scope={origin:location.origin,uid,companyId,warehouseId:service.warehouseId,surface:surface()};
+        if(group==='pool')scope.pool=routeId(route);
+        const key=Drafts.key(scope)+(scope.pool?':pool:'+scope.pool:'');
+        if(key===localDraftKey){
+            if(sourceFilter&&!groupSources().includes(sourceFilter)){sourceFilter=0;saveDraftFilters();}
+            return false;
+        }
         releaseLocalDraft();localDraftScope=scope;localDraftKey=key;
+        batchCount='1';followupDays='1';alertQuery='';sourceFilter=0;receiptFilter='all';alertFilter='pending';alertComposing=false;
         try{const raw=localStorage.getItem(key),saved=Drafts.decode(raw,scope);draftEntries=new Map(saved.entries.map(e=>[e.productId,e]));draftSavedAt=saved.savedAt;draftRecovered=raw!==null;
-            alertQuery=saved.filters.query;sourceFilter=saved.filters.sourceId;receiptFilter=saved.filters.receipt;alertFilter=saved.filters.state;
+            alertQuery=saved.filters.query;sourceFilter=group==='store'&&groupSources().includes(saved.filters.sourceId)?saved.filters.sourceId:0;receiptFilter=saved.filters.receipt;alertFilter=saved.filters.state;
         }catch(_){draftProblem=t('旧草稿无法读取；新修改保存前会先保留旧内容。','No se pudo leer el borrador; se conservará antes de guardar cambios.');}
         return true;
     }
